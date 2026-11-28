@@ -606,9 +606,12 @@ def render_mode_html(state: Dict[str, Any]) -> str:
     for opt in mode_options():
         hint = ""
         if opt["mode"] == "ollama":
-            hint = f'<span class="ml-auto text-[10px] text-slate-500 font-mono">{_esc(opt["model"])}</span>'
+            hint = f'<span class="ml-auto text-[10px] {TEXT_META_CLASSES} font-mono">{_esc(opt["model"])}</span>'
         elif opt["mode"] == "openai" and not state["api_key_present"]:
-            hint = '<span class="ml-auto text-[10px] text-rose-400">no API key</span>'
+            hint = (
+                '<span class="ml-auto text-[10px] text-rose-600'
+                ' dark:text-rose-400">no API key</span>'
+            )
 
         row_class = (
             "flex items-center w-full text-left px-3 py-2 rounded-md text-xs "
@@ -616,8 +619,10 @@ def render_mode_html(state: Dict[str, Any]) -> str:
         )
         if opt["mode"] == current:
             rows.append(
-                f'<div class="{row_class} bg-slate-800/70 text-sky-300">'
-                f'<span class="w-2 h-2 rounded-full bg-sky-400 mr-2 shrink-0"></span>'
+                f'<div class="{row_class} bg-sky-100 text-sky-700'
+                f' dark:bg-slate-800/70 dark:text-sky-300">'
+                '<span class="w-2 h-2 rounded-full bg-sky-500'
+                ' dark:bg-sky-400 mr-2 shrink-0"></span>'
                 f'{_esc(opt["label"])}{hint}</div>'
             )
         else:
@@ -627,14 +632,16 @@ def render_mode_html(state: Dict[str, Any]) -> str:
             rows.append(
                 f'<button type="button" hx-post="/api/v1/mode{query}" '
                 f'hx-target="#mode-control" hx-swap="outerHTML" '
-                f'class="{row_class} text-slate-300 hover:bg-slate-800 hover:text-slate-100">'
+                f'class="{row_class} text-slate-600 hover:bg-slate-100'
+                f" hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                f' dark:hover:text-slate-100">'
                 f'{_esc(opt["label"])}{hint}</button>'
             )
 
     warning = ""
     if state.get("warning"):
         warning = (
-            '<p class="text-[10px] text-rose-300 px-2 pt-1 break-all">'
+            '<p class="text-[10px] text-rose-600 dark:text-rose-300 px-2 pt-1 break-all">'
             f"{_esc(state['warning'])}</p>"
         )
 
@@ -645,18 +652,20 @@ def render_mode_html(state: Dict[str, Any]) -> str:
     return f"""
     <div id="mode-control" class="relative shrink-0">
         <button type="button" onclick="toggleModeMenu()" aria-haspopup="true"
-            class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-sm transition-colors whitespace-nowrap flex items-center space-x-2">
+            class="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-sm transition-colors whitespace-nowrap flex items-center space-x-2 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300">
             <span>Serving</span>
-            <span class="text-sky-400 font-semibold">{_esc(mode_label(state))}</span>
-            <svg class="w-3 h-3 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <span class="text-sky-600 dark:text-sky-400 font-semibold">{_esc(mode_label(state))}</span>
+            <svg class="w-3 h-3 {TEXT_META_CLASSES}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path>
             </svg>
         </button>
-        <div id="mode-menu" class="hidden absolute bottom-full left-0 mb-2 w-60 bg-slate-900 border border-slate-700 rounded-lg shadow-xl p-2 space-y-1 z-20">
-            <p class="text-[10px] uppercase tracking-wider text-slate-500 px-2">Analysis backend</p>
+        <div id="mode-menu" class="hidden absolute bottom-full left-0 mb-2 w-60 bg-white border border-slate-200 rounded-lg shadow-xl p-2 space-y-1 z-20 dark:bg-slate-900 dark:border-slate-700">
+            <p class="text-[10px] uppercase tracking-wider {TEXT_META_CLASSES} px-2">Analysis backend</p>
             {''.join(rows)}
             {warning}
-            <p class="text-[10px] text-slate-500 font-mono px-2 pt-1 border-t border-slate-800">{_esc(detail)}</p>
+            <!-- Where requests go, in the same 10px mono footnote as the info lines on
+                 the dashboard: quiet detail a reader can find without hunting for it. -->
+            <p class="text-[10px] {TEXT_META_CLASSES} font-mono px-2 pt-1 border-t border-slate-200 dark:border-slate-800">{_esc(detail)}</p>
         </div>
     </div>
     """
@@ -671,22 +680,49 @@ SEVERITY_CHIP_CLASSES = {
 }
 
 # Glass for the surfaces that show results: the report card, the stored-report notice and
-# the empty results panel are the same treatment, so the output column reads as one
-# material. Input controls stay solid slate, since a textarea or a menu behind a blur is
-# harder to read than the report it feeds. The hairline is `white/25` rather than the
-# `white/50` a glass example usually carries: over the near-black page a half-white
-# border reads as a hard outline and competes with the coloured severity chips, which
-# keep their classes untouched.
-# Split so a tinted panel (the amber notice) can carry the same depth without inheriting
-# the neutral fill and border.
+# the dashboard's output column are the same treatment, so that column reads as one
+# material. Two tokens carry it, spelled the same here and in ``src/web/index.html``:
+# a fill of ``bg-white/60`` in light and ``bg-white/10`` in dark, and a border of
+# ``border-slate-900/10`` in light and ``border-white/15`` in dark. Input controls stay
+# solid, since a textarea or a menu behind a blur is harder to read than the report it
+# feeds. Severity chips keep their classes untouched under any surface treatment.
+GLASS_FILL_CLASSES = "bg-white/60 dark:bg-white/10"
+GLASS_BORDER_CLASSES = "border border-slate-900/10 dark:border-white/15"
+# A hairline inside a glass panel is the border token without the border width.
+GLASS_RULE_CLASSES = "border-slate-900/10 dark:border-white/15"
+GLASS_ROW_CLASSES = "bg-slate-900/5 dark:bg-white/5"
+
 GLASS_SHADOW_CLASSES = (
-    "shadow-[inset_0_1px_0_rgba(255,255,255,0.10),"
+    "shadow-[inset_0_1px_0_rgba(255,255,255,0.6),"
+    "0_12px_32px_-12px_rgba(15,23,42,0.22)]"
+    " dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),"
     "0_12px_32px_-12px_rgba(2,6,23,0.75)]"
 )
 
 GLASS_PANEL_CLASSES = (
-    f"bg-black/20 backdrop-blur-sm border border-white/25 {GLASS_SHADOW_CLASSES}"
+    f"{GLASS_FILL_CLASSES} backdrop-blur-sm"
+    f" {GLASS_BORDER_CLASSES} {GLASS_SHADOW_CLASSES}"
 )
+
+# Text on a glass fill changes with the theme: the light fill is a near-white panel, so
+# the slate-100 body text of the dark theme would be unreadable on it.
+TEXT_TITLE_CLASSES = "text-slate-800 dark:text-slate-100"
+TEXT_BODY_CLASSES = "text-slate-700 dark:text-slate-200"
+TEXT_LABEL_CLASSES = "text-slate-600 dark:text-slate-300"
+TEXT_META_CLASSES = "text-slate-500 dark:text-slate-400"
+LINK_CLASSES = (
+    "text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+)
+BADGE_CLASSES = "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300"
+
+# The amber notice is a tinted panel, so it keeps its own fill and border rather than
+# inheriting the neutral glass ones, and its text darkens in light mode the same way.
+AMBER_NOTE_CLASSES = (
+    "bg-amber-100 border-amber-300 dark:bg-amber-900/20 dark:border-amber-700/40"
+)
+AMBER_LABEL_CLASSES = "text-amber-700 dark:text-amber-200"
+AMBER_TEXT_CLASSES = "text-amber-600 dark:text-amber-300"
+AMBER_FLAG_CLASSES = "text-amber-600 dark:text-amber-400"
 
 
 def _stamp(value: Any) -> str:
@@ -711,20 +747,19 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         )
         return (
             '<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 flex '
-            "items-center justify-between gap-3 bg-amber-900/20 backdrop-blur-sm "
-            "border border-amber-700/40 "
-            f'{GLASS_SHADOW_CLASSES}">'
-            '<span class="text-xs uppercase tracking-wider text-amber-200">'
+            "items-center justify-between gap-3 "
+            f"{AMBER_NOTE_CLASSES} backdrop-blur-sm {GLASS_SHADOW_CLASSES}>"
+            f'<span class="text-xs uppercase tracking-wider {AMBER_LABEL_CLASSES}">'
             "No report history</span>"
-            f'<span class="text-xs font-mono text-amber-300 break-all">'
+            f'<span class="text-xs font-mono {AMBER_TEXT_CLASSES} break-all">'
             f"Not stored: {reason}</span></div>"
         )
 
     degraded = int(payload["degraded"])
     degraded_note = (
-        f'<span class="text-amber-400">{degraded} degraded</span>'
+        f'<span class="{AMBER_FLAG_CLASSES}">{degraded} degraded</span>'
         if degraded
-        else '<span class="text-slate-500">none degraded</span>'
+        else f'<span class="{TEXT_META_CLASSES}">none degraded</span>'
     )
 
     rows: List[str] = []
@@ -737,34 +772,35 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         if entry.get("model"):
             origin += f" &middot; {_esc(entry['model'])}"
         if entry.get("degraded"):
-            origin += ' <span class="text-amber-400">degraded</span>'
+            origin += f' <span class="{AMBER_FLAG_CLASSES}">degraded</span>'
 
         rows.append(
             '<div class="flex items-center justify-between gap-3 py-1 text-xs">'
             '<span class="flex items-center gap-2 min-w-0">'
             f'<span class="px-1.5 py-0.5 rounded border text-[10px] font-medium '
             f'{chip_class} shrink-0">{severity}</span>'
-            f'<a class="text-slate-200 hover:text-sky-300 truncate" target="_blank" '
+            f'<a class="{LINK_CLASSES} truncate" target="_blank" '
             f'href="/api/v1/reports/{_esc(entry.get("id", ""))}">'
             f'{_esc(entry.get("title", "Untitled report"))}</a></span>'
-            f'<span class="font-mono text-[10px] text-slate-500 shrink-0">'
+            f'<span class="font-mono text-[10px] {TEXT_META_CLASSES} shrink-0">'
             f"{origin} &middot; {_stamp(entry.get('created_at'))}</span></div>"
         )
 
     body = "".join(rows) or (
-        '<p class="text-xs text-slate-500">Nothing stored yet. An analysis writes a row '
-        "while storage is enabled.</p>"
+        f'<p class="text-xs {TEXT_META_CLASSES}">Nothing stored yet. An analysis writes '
+        "a row while storage is enabled.</p>"
     )
 
     return (
         f'<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 {GLASS_PANEL_CLASSES}">'
         '<div class="flex items-center justify-between gap-3 mb-2 pb-2 '
-        'border-b border-white/10">'
-        '<span class="text-xs uppercase tracking-wider text-slate-400">'
+        f'border-b {GLASS_RULE_CLASSES}">'
+        f'<span class="text-xs uppercase tracking-wider {TEXT_LABEL_CLASSES}">'
         "Stored reports</span>"
-        f'<span class="text-xs text-slate-300">{int(payload["total"])} stored '
+        f'<span class="text-xs {TEXT_BODY_CLASSES}">{int(payload["total"])} stored '
         f"&middot; {degraded_note} &middot; "
-        '<a class="text-sky-400 underline decoration-slate-600" target="_blank" '
+        f'<a class="{LINK_CLASSES} underline decoration-slate-400'
+        ' dark:decoration-slate-600" target="_blank" '
         'href="/api/v1/reports">all</a></span></div>'
         f"{body}</div>"
     )
@@ -807,11 +843,11 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
 
     services_badges = (
         "".join(
-            f'<span class="inline-block px-2 py-0.5 text-xs font-mono rounded bg-slate-700 '
-            f'text-slate-300 mr-1 mb-1">{_esc(svc)}</span>'
+            f'<span class="inline-block px-2 py-0.5 text-xs font-mono rounded '
+            f'{BADGE_CLASSES} mr-1 mb-1">{_esc(svc)}</span>'
             for svc in affected_services
         )
-        or '<span class="text-xs text-slate-500">None</span>'
+        or f'<span class="text-xs {TEXT_META_CLASSES}">None</span>'
     )
 
     actions_html = (
@@ -834,25 +870,26 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             ts = getattr(a, "timestamp", "")
 
         anomalies_list.append(f"""
-            <div class="p-2 rounded bg-white/5 border border-white/10 space-y-1">
-                <div class="flex items-center justify-between text-xs font-mono text-slate-400">
-                    <span class="text-rose-400 font-semibold">[{_esc(svc)}]{f' Error {_esc(code)}' if code else ''}</span>
-                    <span class="text-[10px] text-slate-500">{_esc(ts)}</span>
+            <div class="p-2 rounded {GLASS_ROW_CLASSES} border {GLASS_RULE_CLASSES} space-y-1">
+                <div class="flex items-center justify-between text-xs font-mono {TEXT_LABEL_CLASSES}">
+                    <span class="text-rose-600 dark:text-rose-400 font-semibold">[{_esc(svc)}]{f' Error {_esc(code)}' if code else ''}</span>
+                    <span class="text-[10px] {TEXT_META_CLASSES}">{_esc(ts)}</span>
                 </div>
-                <p class="text-xs text-slate-300 font-mono break-all">{_esc(msg)}</p>
+                <p class="text-xs {TEXT_BODY_CLASSES} font-mono break-all">{_esc(msg)}</p>
             </div>
             """)
 
     anomalies_html = (
         "".join(anomalies_list)
-        or '<p class="text-xs text-slate-500 italic">No specific anomalies flagged.</p>'
+        or f'<p class="text-xs {TEXT_META_CLASSES} italic">No specific anomalies flagged.</p>'
     )
 
     escalation_badge = (
-        '<span class="px-2 py-0.5 text-xs font-medium rounded bg-rose-900/50 text-rose-300 '
-        'border border-rose-700/50">Escalation Required</span>'
+        '<span class="px-2 py-0.5 text-xs font-medium rounded bg-rose-100 '
+        "text-rose-700 border border-rose-300 dark:bg-rose-900/50 "
+        'dark:text-rose-300 dark:border-rose-700/50">Escalation Required</span>'
         if requires_escalation
-        else '<span class="px-2 py-0.5 text-xs font-medium rounded bg-slate-700 text-slate-400">'
+        else f'<span class="px-2 py-0.5 text-xs font-medium rounded {BADGE_CLASSES}">'
         "Standard Handling</span>"
     )
 
@@ -862,7 +899,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
     degraded_reason = get_val(report, "degraded_reason") or meta.get("degraded")
     if degraded_reason:
         degraded_note = (
-            '<p class="text-xs text-amber-400 mt-2">Degraded analysis: '
+            f'<p class="text-xs {AMBER_FLAG_CLASSES} mt-2">Degraded analysis: '
             f"{_esc(degraded_reason)}. Treat the actions above as heuristic, not LLM-derived.</p>"
         )
 
@@ -881,8 +918,9 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         if storage.get("stored"):
             report_id = _esc(storage.get("report_id"))
             provenance += (
-                ' · Stored <a class="text-sky-400 underline decoration-slate-600 '
-                f'href="/api/v1/reports/{report_id}" target="_blank">{report_id}</a>'
+                f' · Stored <a class="{LINK_CLASSES} underline decoration-slate-400'
+                f" dark:decoration-slate-600"
+                f' href="/api/v1/reports/{report_id}" target="_blank">{report_id}</a>'
             )
         else:
             reason = (
@@ -890,52 +928,51 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
                 or storage.get("reason")
                 or storage_state().get("reason", "report storage is unavailable")
             )
-            provenance += (
-                f' · <span class="text-amber-400">Not stored: {_esc(reason)}</span>'
-            )
+            provenance += f' · <span class="{AMBER_FLAG_CLASSES}">Not stored: {_esc(reason)}</span>'
 
     if provenance:
         provenance_note = (
-            '<p class="text-[10px] text-slate-500 font-mono mt-1">' f"{provenance}</p>"
+            f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono mt-1">'
+            f"{provenance}</p>"
         )
 
     return f"""
     <div class="p-6 rounded-xl space-y-4 {GLASS_PANEL_CLASSES}">
-        <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div class="flex items-center justify-between border-b {GLASS_RULE_CLASSES} pb-3">
             <div class="flex items-center space-x-3">
                 <span class="px-3 py-1 text-xs font-semibold rounded-full border {sev_class}">
                     {severity}
                 </span>
-                <h3 class="text-base font-semibold text-slate-100">{title}</h3>
+                <h3 class="text-base font-semibold {TEXT_TITLE_CLASSES}">{title}</h3>
             </div>
-            <span class="text-xs font-mono text-slate-400">{incident_id}</span>
+            <span class="text-xs font-mono {TEXT_META_CLASSES}">{incident_id}</span>
         </div>
 
-        <p class="text-sm text-slate-200">{summary}</p>
+        <p class="text-sm {TEXT_BODY_CLASSES}">{summary}</p>
         {degraded_note}
         {provenance_note}
 
-        <div class="grid grid-cols-2 gap-4 text-xs py-2 border-y border-white/10">
+        <div class="grid grid-cols-2 gap-4 text-xs py-2 border-y {GLASS_RULE_CLASSES}">
             <div>
-                <span class="text-slate-400 block mb-1">Affected Services:</span>
+                <span class="{TEXT_LABEL_CLASSES} block mb-1">Affected Services:</span>
                 <div>{services_badges}</div>
             </div>
             <div>
-                <span class="text-slate-400 block mb-1">Status:</span>
+                <span class="{TEXT_LABEL_CLASSES} block mb-1">Status:</span>
                 <div>{escalation_badge}</div>
             </div>
         </div>
 
         <div class="space-y-2">
-            <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">Detected Anomalies:</h4>
+            <h4 class="text-xs font-semibold {TEXT_LABEL_CLASSES} uppercase tracking-wider">Detected Anomalies:</h4>
             <div class="space-y-2">
                 {anomalies_html}
             </div>
         </div>
 
-        <div class="space-y-1 pt-2 border-t border-white/10">
-            <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">Recommended Actions:</h4>
-            <ul class="text-xs text-slate-300 list-disc list-inside space-y-1">
+        <div class="space-y-1 pt-2 border-t {GLASS_RULE_CLASSES}">
+            <h4 class="text-xs font-semibold {TEXT_LABEL_CLASSES} uppercase tracking-wider">Recommended Actions:</h4>
+            <ul class="text-xs {TEXT_BODY_CLASSES} list-disc list-inside space-y-1">
                 {actions_html}
             </ul>
         </div>

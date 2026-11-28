@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-slate-950 text-slate-100">
+<html lang="en" class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,47 +10,66 @@
     <script src="https://unpkg.com/htmx.org@1.9.10"></script>
     <!-- HTMX JSON Enc extension to post form data as JSON -->
     <script src="https://unpkg.com/htmx.org@1.9.10/dist/ext/json-enc.js"></script>
+    <!-- Tailwind v4 reads configuration from CSS rather than a JS config object, so the
+         dark variant is repointed to a `.dark` class on <html>. That makes the header
+         toggle the authority: the script at the bottom of the page applies the system
+         preference only until a choice is made. -->
+    <style type="text/tailwindcss">
+        @custom-variant dark (&:where(.dark, .dark *));
+    </style>
     <style>
         /* HTMX only adds .htmx-request while a request is in flight. */
         .htmx-indicator { opacity: 0; transition: opacity 200ms ease-in-out; }
         .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
 
-        /* Glass needs something to blur. The page is near-black slate, so a blurred
-           panel over it reads as a plain dark fill; a faint wash behind the grid gives
-           the blur something to work on without introducing a second surface color. */
-        main {
-            background-image:
-                radial-gradient(55% 45% at 32% 22%, rgba(14, 116, 144, 0.30), transparent 60%),
-                radial-gradient(50% 45% at 76% 72%, rgba(190, 24, 60, 0.20), transparent 65%);
-        }
+        /* The faint wash behind the grid that gave the blur something to work on is
+           reverted: the page is the plain canvas again, and glass reads as fill plus
+           border rather than a blurred surface. */
     </style>
 </head>
 <body class="h-full flex flex-col font-sans antialiased" hx-ext="json-enc">
 
     <!-- Top Navigation -->
-    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-6 py-4 flex items-center justify-between">
+    <header id="header-nav" class="border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur px-6 py-4 flex items-center justify-between">
         <div class="flex items-center space-x-3">
             <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-            <h1 class="text-xl font-bold tracking-wide text-white">Incident Triage Engine</h1>
+            <h1 class="text-xl font-bold tracking-wide text-slate-900 dark:text-white">Incident Triage Engine</h1>
         </div>
-        <div class="flex items-center space-x-4 text-xs text-slate-400">
-            <span>Target: <code class="text-sky-400">/api/v1/triage</code></span>
-            <span class="inline-block w-px h-4 bg-slate-800"></span>
+        <div class="flex items-center space-x-4 text-xs text-slate-500 dark:text-slate-400">
+            <span>Target: <code class="text-sky-600 dark:text-sky-400">/api/v1/triage</code></span>
+            <span class="inline-block w-px h-4 bg-slate-200 dark:bg-slate-800"></span>
             <!-- Version comes from src/config.py Settings.VERSION -->
-            <span class="bg-slate-800 text-slate-300 px-2 py-1 rounded border border-slate-700">v{{VERSION}}</span>
+            <span class="bg-slate-100 text-slate-600 px-2 py-1 rounded border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">v{{VERSION}}</span>
+            <!-- Theme control. Light and dark are a choice rather than a fixed surface, so
+                 the control names the theme in use; the choice is kept in localStorage and
+                 the system preference applies only until one is made. -->
+            <button type="button" id="theme-toggle" onclick="toggleTheme()"
+                    class="inline-flex items-center space-x-1.5 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-100 transition-colors">
+                <!-- The icon and the label name the theme in use, so the control reports
+                     the state rather than promising a change the reader cannot see. -->
+                <svg id="theme-icon-sun" class="w-3.5 h-3.5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 3v1m0 16v1m4.22-14.22l.7-.7M5.08 18.92l.7-.7M3 12h1m16 0h1M5.08 5.08l.7.7M18.92 18.92l-.7-.7M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                </svg>
+                <svg id="theme-icon-moon" class="w-3.5 h-3.5 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20.35 9.65A8 8 0 019.35 20.65 8 8 0 0120.35 9.65z"></path>
+                </svg>
+                <span id="theme-toggle-label">Dark</span>
+            </button>
         </div>
     </header>
 
     <!-- Main Dashboard Grid -->
-    <main class="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden">
+    <main id="dashboard-grid" class="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden">
 
-        <!-- Left Column: Log Input Controls (5 cols) -->
-        <section class="lg:col-span-5 flex flex-col bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-2xl">
+        <!-- Left Column: Log Input Controls (5 cols). Solid, not glass: it holds the
+             textarea, the buttons and the Serving menu, and controls behind a blur are
+             harder to read than the report they feed. -->
+        <section id="ingestion-column" class="lg:col-span-5 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-lg dark:shadow-2xl">
             <div class="flex items-center justify-between mb-4">
-                <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Raw Telemetry Ingestion</h2>
+                <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Raw Telemetry Ingestion</h2>
                 <button type="button"
                     onclick="loadSampleLogs()"
-                    class="text-xs text-sky-400 hover:text-sky-300 uppercase transition-colors">
+                    class="text-xs text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 uppercase transition-colors">
                 + Load Sample Error Burst
                 </button>
             </div>
@@ -68,10 +87,11 @@
                               required
                               minlength="10"
                               placeholder="Place unstructured log lines here..."
-                              class="w-full flex-1 min-h-[350px] p-4 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent resize-none leading-relaxed"></textarea>
+                              class="w-full flex-1 min-h-[350px] p-4 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent resize-none leading-relaxed"></textarea>
                 </div>              
             
-                <div class="flex items-center space-x-3 pt-2">
+                <!-- Action row: the backend control, the submit button and the reset. -->
+                <div id="action-row" class="flex items-center space-x-3 pt-2">
                     <!-- Serving menu: rendered by /api/v1/mode so the markup lives in one place.
                          hx-target="this" is required: HTMX inherits hx-target from the enclosing
                          form, which would swap the menu fragment into #triage-results. -->
@@ -86,7 +106,7 @@
                     </button>
                     <button type="button"
                             onclick="document.getElementById('raw_logs').value=''"
-                            class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-sm transition-colors">
+                            class="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-sm transition-colors">
                     Clear
                     </button>
                 </div>
@@ -95,16 +115,18 @@
 
         <!-- Right Column: Incident Analysis Dashboard (7 Cols). The classes mirror
              GLASS_PANEL_CLASSES in src/api/routes.py, which renders the report card and
-             the notice inside this column. The left column stays solid slate: it holds
-             the textarea, the buttons and the Serving menu, and controls behind a blur
-             are harder to read than the report they feed. -->
-        <section class="lg:col-span-7 bg-black/20 backdrop-blur-sm border border-white/25 rounded-xl p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-12px_rgba(2,6,23,0.75)] flex flex-col overflow-y-auto">
-            <div class="flex items-center justify-between border-b border-white/10 pb-4 mb-4">
-                <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Triage Analysis & Metrics</h2>
+             the notice inside this column. Glass is two tokens, spelled the same in both
+             places: fill `bg-white/60` in light and `bg-white/10` in dark, border
+             `border-slate-900/10` in light and `border-white/15` in dark. The left column
+             stays solid: it holds the textarea, the buttons and the Serving menu, and
+             controls behind a blur are harder to read than the report they feed. -->
+        <section id="analysis-column" class="lg:col-span-7 bg-white/60 dark:bg-white/10 backdrop-blur-sm border border-slate-900/10 dark:border-white/15 rounded-xl p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_12px_32px_-12px_rgba(15,23,42,0.22)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-12px_rgba(2,6,23,0.75)] flex flex-col overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-slate-900/10 dark:border-white/15 pb-4 mb-4">
+                <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Triage Analysis & Metrics</h2>
 
                 <!-- HTMX Loading Indicator -->
-                <div id="loading-spinner" class="htmx-indicator flex items-center space-x-2 text-sky-400 text-xs">
-                    <svg class="animate-spin h-4 w-4 text-sky-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <div id="loading-spinner" class="htmx-indicator flex items-center space-x-2 text-sky-600 dark:text-sky-400 text-xs">
+                    <svg class="animate-spin h-4 w-4 text-sky-600 dark:text-sky-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
@@ -121,13 +143,22 @@
                  hx-target="this"
                  hx-swap="outerHTML"></div>
 
-            <!-- Dynamic Results Target Area -->
-            <div id="triage-results" class="flex-1 flex flex-col justify-center items-center text-center p-8 border-2 border-dashed border-white/25 rounded-lg bg-black/20 backdrop-blur-sm">
-                <svg class="w-12 h-12 text-slate-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-                </svg>
-                <p class="text-slate-400 text-sm font-medium">No Triage Report Generated</p>
-                <p class="text-slate-600 text-sm mt-1 max-w-sm">Paste raw telemetry logs into the left pane and submit to run the ingestion pipeline.</p>
+            <!-- Dynamic Results Target Area. The empty state is canvas, not a bordered
+                 slot: the dashed outline looked like a field waiting to be filled, so the
+                 border is gone and the only colour on this surface is the orb behind the
+                 icon. Elements inside keep their own classes. -->
+            <div id="triage-results" class="flex-1 flex flex-col justify-center items-center text-center p-8 rounded-lg bg-slate-50 dark:bg-slate-950 relative overflow-hidden">
+                <!-- The orb paints over the canvas and under the empty-state content, so
+                     the icon stays legible; only this wrapper is positioned, and the
+                     elements inside keep their own classes. -->
+                <span id="canvas-orb" class="absolute z-0 top-4 left-1/2 -translate-x-1/2 w-44 h-44 rounded-full blur-2xl bg-indigo-400/30 dark:bg-indigo-600/30 pointer-events-none"></span>
+                <div class="relative z-10 flex flex-col items-center">
+                    <svg class="w-12 h-12 text-slate-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                    </svg>
+                    <p class="text-slate-500 dark:text-slate-400 text-sm font-medium">No Triage Report Generated</p>
+                    <p class="text-slate-600 dark:text-slate-400 text-sm mt-1 max-w-sm">Paste raw telemetry logs into the left pane and submit to run the ingestion pipeline.</p>
+                </div>
             </div>
         </section>
 
@@ -144,6 +175,53 @@
         function toggleModeMenu() {
             document.getElementById('mode-menu')?.classList.toggle('hidden');
         }
+
+        // Theme. `.dark` on <html> is what Tailwind's dark variant reads, repointed in the
+        // head. With no choice made the system preference decides; a choice is stored and
+        // then wins over the system, including across a system flip.
+        const THEME_KEY = 'triage-theme';
+
+        function readStoredTheme() {
+            try {
+                const stored = localStorage.getItem(THEME_KEY);
+                return stored === 'dark' || stored === 'light' ? stored : null;
+            } catch (error) {
+                // Storage is unavailable in a sandboxed frame; the system preference then
+                // decides, which is the same answer as a first visit.
+                return null;
+            }
+        }
+
+        function currentTheme() {
+            const stored = readStoredTheme();
+            if (stored) return stored;
+            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+
+        function applyTheme(theme) {
+            const dark = theme === 'dark';
+            document.documentElement.classList.toggle('dark', dark);
+            const label = document.getElementById('theme-toggle-label');
+            if (label) label.textContent = dark ? 'Dark' : 'Light';
+        }
+
+        function toggleTheme() {
+            const next = currentTheme() === 'dark' ? 'light' : 'dark';
+            try {
+                localStorage.setItem(THEME_KEY, next);
+            } catch (error) {
+                // The change still applies for this visit; it just is not remembered.
+            }
+            applyTheme(next);
+        }
+
+        applyTheme(currentTheme());
+
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
+            if (!readStoredTheme()) {
+                applyTheme(event.matches ? 'dark' : 'light');
+            }
+        });
 
         // Close the Serving menu when clicking anywhere outside it, including after an
         // HTMX swap replaces the control with a freshly rendered fragment.
@@ -188,7 +266,7 @@
             } catch (e) { /* keep raw text */ }
             menu.classList.remove('hidden');
             const note = document.createElement('p');
-            note.className = 'text-[10px] text-rose-300 px-2 pt-1 break-all';
+            note.className = 'text-[10px] text-rose-600 dark:text-rose-300 px-2 pt-1 break-all';
             note.textContent = detail || 'Backend switch failed.';
             menu.appendChild(note);
         }
@@ -202,7 +280,8 @@
             } catch (e) { /* keep raw text */ }
 
             document.getElementById('triage-results').innerHTML =
-                '<div class="p-4 rounded-lg border border-rose-700/50 bg-rose-900/30 text-sm text-rose-200">'
+                '<div class="p-4 rounded-lg border border-rose-300 bg-rose-50 text-sm text-rose-700'
+                + ' dark:border-rose-700/50 dark:bg-rose-900/30 dark:text-rose-200">'
                 + '<span class="font-semibold uppercase text-xs tracking-wider">Request failed (' + xhr.status + ')</span>'
                 + '<p class="mt-2 font-mono text-xs break-all">' + detail + '</p></div>';
         }

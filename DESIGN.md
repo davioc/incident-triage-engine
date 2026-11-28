@@ -93,7 +93,8 @@ limit, newest first, so the notice is a preview and not a summary of the whole t
 ## The visual baseline
 
 These are the classes the page had before the glass treatment, written down so the revert
-is a list to restore rather than a hunt through old commits.
+is a list to restore rather than a hunt through old commits. They describe the dark theme;
+the light theme mirrors them, and the pair below is what the page ships now.
 
 - Page: `bg-slate-950` on the `html` element with `text-slate-100`; header
   `bg-slate-900/80` above a `border-slate-800` rule.
@@ -122,18 +123,51 @@ is a list to restore rather than a hunt through old commits.
 
 The surfaces that show results — the right column, the empty results panel, the report
 card and the stored-report notice — carry one treatment so the output column reads as a
-single material. `GLASS_PANEL_CLASSES` in `src/api/routes.py` is `bg-black/20`,
-`backdrop-blur-sm`, `border border-white/25` and a shadow that adds a top highlight plus a
-soft drop; the page puts a faint radial wash behind the grid so the blur has something to
-work on, since a blurred panel over a flat near-black page would read as a plain dark fill.
+single material. It is two tokens, spelled the same in `GLASS_PANEL_CLASSES`
+(`src/api/routes.py`) and on the column in `src/web/index.html`:
+
+- Glass fill: `bg-white/60` in light, `dark:bg-white/10` in dark.
+- Glass border: `border-slate-900/10` in light, `dark:border-white/15` in dark.
+- Inside a glass panel the rules use the border token without its width
+  (`GLASS_RULE_CLASSES`) and a row uses `GLASS_ROW_CLASSES`.
+- The shadow carries a top highlight and a soft drop in both themes.
 
 Input controls keep the solid slate from the baseline: a textarea, a button and a menu
-behind a blur are harder to read than the report they feed. Inside a glass panel the rules
-become `border-white/10` and a row `bg-white/5`, while severity chips, the amber degraded
-note and the escalation badge keep their existing classes, so a label's meaning does not
-change with the surface it sits on. The hairline is `white/25` rather than the `white/50`
-glass examples usually carry, because a half-white border over the near-black page reads as
-a hard outline and competes with the colored chips.
+behind a blur are harder to read than the report they feed. Severity chips keep their
+classes untouched under any surface treatment, so a label's meaning does not change with
+the surface it sits on; the amber notice keeps its own tinted fill and border rather than
+inheriting the neutral glass ones. Text on a glass fill is themed
+(`TEXT_TITLE_CLASSES`, `TEXT_BODY_CLASSES`, `TEXT_LABEL_CLASSES`, `TEXT_META_CLASSES`)
+because the light fill is near-white and the dark theme's body text would not read on it.
+
+The faint radial wash that used to sit behind the grid is gone: it existed to give the
+blur something to work on, and with it the page looked tinted rather than glass. The
+background is the plain canvas from the baseline.
+
+## Light and dark
+
+The page supports both themes and defaults to the system preference. Tailwind v4 reads
+configuration from CSS, so `src/web/index.html` repoints the dark variant with
+`@custom-variant dark (&:where(.dark, .dark *));` and the theme is a `.dark` class on
+`<html>`. The header control names the theme in use and stores the choice under
+`triage-theme` in `localStorage`; a stored choice wins over the system, including when the
+system changes later, and no choice at all follows the system.
+
+Every class that carries a colour is spelled per theme, in both the dashboard and the
+fragments rendered from `src/api/routes.py`. Adding a class with only a dark value makes
+the light theme unreadable, which is the mistake to watch for here.
+
+## Sections worth finding in the console
+
+The page names its major parts so an inspector can jump straight to one: `#header-nav`,
+`#dashboard-grid`, `#ingestion-column`, `#analysis-column`, `#action-row`,
+`#triage-results`, `#storage-status` and `#mode-control`.
+
+`#triage-results` is canvas, not a bordered slot: `bg-slate-50` in light and
+`dark:bg-slate-950`, no border at all (the dashed outline read as a field waiting to be
+filled), with one decorative orb behind the empty-state icon in
+`bg-indigo-400/30` and `dark:bg-indigo-600/30`. Elements swapped into it — report cards,
+notices, error cards — keep their own classes; the panel sets the surface, not the type.
 
 ## The sample burst
 
@@ -157,5 +191,8 @@ button loads, so the example cannot drift away from the pinned format unnoticed.
 - Severity chip classes live in `SEVERITY_CHIP_CLASSES` so the report view and the notice
   colour the same levels the same way.
 - `GLASS_PANEL_CLASSES` renders the report card and the notice, and `src/web/index.html`
-  repeats the same classes on the column that wraps them. Changing one without the other
-  leaves the output column in two materials.
+  repeats the same fill and border tokens on the column that wraps them. Changing one
+  without the other leaves the output column in two materials.
+- A colour class is spelled for both themes. A class that only names a dark value is a
+  light-theme bug, and the offline dashboard tests read the served HTML, so the markup a
+  browser actually receives is what gets checked.
