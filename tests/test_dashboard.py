@@ -40,21 +40,37 @@ def test_dashboard_wires_the_stored_report_notice():
     assert "storage-refresh" in html
 
 
-def test_dashboard_wires_every_sample_size():
-    """The size buttons name sizes the endpoint actually serves, and the loader fetches
-    from it rather than carrying its own lines. A button that asked for a size the
-    endpoint rejects would leave the pane empty and read like a broken demo."""
+def test_dashboard_offers_the_sizes_the_endpoint_serves():
+    """The chips name sizes the endpoint accepts, and the loader fetches from it rather
+    than carrying its own lines. A chip asking for a size the endpoint rejects would leave
+    the pane empty and read like a broken demo."""
     html = client.get("/").text
-    buttons = re.findall(r"loadSampleLogs\('([a-z]+)'\)", html)
-    assert sorted(buttons) == ["large", "medium", "random", "small"]
+    chips = re.findall(r'data-size="([a-z]+)"', html)
+    assert sorted(chips) == ["large", "medium", "small"]
     assert "/api/v1/sample_logs" in html
 
 
+def test_dashboard_explains_the_chips_above_them():
+    """A reader has to know what the sizes load before pressing one, so the info line sits
+    above the chips and says the burst is synthetic."""
+    html = client.get("/").text
+    assert "Synthetic cloud incident" in html
+    assert html.index("Synthetic cloud incident") < html.index('data-size="small"')
+
+
+def test_dashboard_marks_the_pressed_chip_and_clears_the_pane():
+    """The picker shows which size produced the text on screen, and picking a size again
+    replaces the previous burst instead of leaving it in the pane."""
+    loader = client.get("/").text.split("function loadSampleLogs")[1]
+    assert "aria-pressed" in loader
+    assert "pane.value = ''" in loader
+
+
 def test_dashboard_sample_burst_parses():
-    """What the buttons load must survive the parser. parse_log_line anchors at the start
+    """What the chips load must survive the parser. parse_log_line anchors at the start
     of the line and process_raw_logs strips only the whole string, so indented lines
     silently count as unparseable — which is what issue #16 hid."""
-    for size in ("small", "medium", "large", "random"):
+    for size in ("small", "medium", "large"):
         response = client.get(f"/api/v1/sample_logs?size={size}")
         assert response.status_code == 200
         lines = response.text.splitlines()

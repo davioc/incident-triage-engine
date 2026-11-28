@@ -364,17 +364,19 @@ async def health_check(request: Request) -> Dict[str, Any]:
     response_model=None,
 )
 async def sample_logs(
-    size: str = Query("small", description="small, medium, large or random")
+    size: str = Query("small", description="small, medium or large")
 ) -> Union[PlainTextResponse, JSONResponse]:
     """
     Serve a sample log burst for the dashboard as plain text.
 
     The lines come from `src/sample_logs.py`, which writes them in the shapes
-    `parse_log_line` accepts, so pressing the sample button never reports its own input
-    as unparseable. Plain text is deliberate: the dashboard drops the body straight into
-    the textarea, and the request is not a triage, so nothing is stored or analyzed. An
-    unknown size answers 400 naming the accepted sizes rather than returning an empty
-    burst, which would look like the sample had nothing in it.
+    `parse_log_line` accepts, so pressing a size never reports its own input as
+    unparseable. Each request draws a fresh burst, which is what makes re-pressing a size
+    useful: the pane refills with a different incident rather than the same text. Plain
+    text is deliberate: the dashboard drops the body straight into the textarea, and the
+    request is not a triage, so nothing is stored or analyzed. An unknown size answers 400
+    naming the accepted sizes rather than returning an empty burst, which would look like
+    the sample had nothing in it.
     """
     try:
         return PlainTextResponse(sample_text(size))

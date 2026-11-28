@@ -1,6 +1,6 @@
 """Sample bursts the dashboard loads, and the endpoint that serves them.
 
-The promise being pinned is narrow: every line a sample button loads has to parse.
+The promise being pinned is narrow: every line a size chip loads has to parse.
 `parse_log_line` anchors at the start of the line and does not trim leading whitespace,
 so an indented fixture silently lands in `metadata.unparseable_lines` while a report
 still renders — which is how issue #16 hid.
@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.api import app
 from src.log_parser import analyze_logs, parse_log_line
-from src.sample_logs import SIZES, build_sample_logs, sample_text
+from src.sample_logs import SAMPLE_SEED, SIZES, build_sample_logs, sample_text
 
 client = TestClient(app)
 
@@ -23,12 +23,29 @@ def test_every_sample_line_parses(size: str):
     assert not rejected, f"{size} sample lines the parser rejects: {rejected[:3]}"
 
 
-@pytest.mark.parametrize("size", ["small", "medium", "large", "random"])
+@pytest.mark.parametrize("size", ["small", "medium", "large"])
 def test_sample_carries_a_failure_cluster(size: str):
-    """A burst is only useful if the analyzer has something to flag."""
+    """A burst is only useful if the analyzer has something to flag. The incident arc is
+    always in the draw, so this holds whatever the random traffic produces."""
     analysis = analyze_logs(build_sample_logs(size))
     assert analysis["total"] == SIZES[size]
     assert analysis["error_rate"] > 0
+
+
+@pytest.mark.parametrize("size", ["medium", "large"])
+def test_sample_keeps_mostly_working_requests(size: str):
+    """A burst where every line failed is not a plausible environment: the analyzer would
+    report a total outage, which is not the incident the demo is meant to show."""
+    statuses = [parse_log_line(line)["status"] for line in build_sample_logs(size)]
+    assert statuses.count(200) + statuses.count(201) > len(statuses) // 2
+
+
+@pytest.mark.parametrize("size", ["medium", "large"])
+def test_sample_timestamps_run_forward(size: str):
+    """Lines are shuffled, so the timestamps have to be assigned after that. A burst
+    reading backwards looks like a corrupted export."""
+    stamps = [line.split(" ")[0] for line in build_sample_logs(size)]
+    assert stamps == sorted(stamps)
 
 
 def test_small_sample_names_a_real_failure():
@@ -37,8 +54,19 @@ def test_small_sample_names_a_real_failure():
     assert "rate limiter" in text
 
 
-def test_random_sample_is_reproducible():
-    assert build_sample_logs("random") == build_sample_logs("random")
+def test_an_explicit_seed_reproduces_a_burst():
+    assert build_sample_logs("medium", seed=SAMPLE_SEED) == build_sample_logs(
+        "medium", seed=SAMPLE_SEED
+    )
+
+
+def test_each_request_draws_a_different_burst():
+    """The endpoint takes no seed, so pressing the same chip twice must not refill the
+    pane with the identical text — that is what makes re-loading a size worth doing."""
+    first = client.get("/api/v1/sample_logs?size=small").text
+    second = client.get("/api/v1/sample_logs?size=small").text
+    assert first != second
+    assert all(parse_log_line(line) for line in second.splitlines())
 
 
 def test_sample_endpoint_returns_plain_text_lines():
@@ -51,7 +79,7 @@ def test_sample_endpoint_returns_plain_text_lines():
 
 
 def test_sample_endpoint_rejects_unknown_size():
-    response = client.get("/api/v1/sample_logs?size=huge")
+    response = client.get("/api/v1/sample_logs?size=random")
     assert response.status_code == 400
     body = response.json()
     assert "unknown sample size" in body["error"]

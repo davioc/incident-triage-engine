@@ -92,25 +92,28 @@ limit, newest first, so the notice is a preview and not a summary of the whole t
 
 ## The sample burst
 
-The four buttons over the input pane load a burst of `small`, `medium`, `large` or
-`random` lines from `GET /api/v1/sample_logs`, which answers with plain text so the
-dashboard can drop the body straight into the textarea. The lines are built in
-`src/sample_logs.py`, not in the page, so the demo lives in one place and is tested
-without reading the HTML. What they describe is one incident in the order a cloud stack
-logs it: a PgBouncer pool reaching `max_pool_size`, Envoy failing the upstream, the
-gateway shedding traffic with 429s, an upstream timing out after retries, and one line
-showing health recovered. `medium` and `large` repeat that incident with rotating hosts
-and jittered latency, and `random` draws statuses and latencies from a fixed seed so the
-burst is reproducible and still contains a failure cluster.
+The three chips over the input pane load a burst of `small`, `medium` or `large` lines
+from `GET /api/v1/sample_logs`, which answers with plain text so the dashboard can drop
+the body straight into the textarea. The lines are built in `src/sample_logs.py`, not in
+the page, so the demo lives in one place and is tested without reading the HTML. What they
+describe is one incident in the order a cloud stack logs it: a PgBouncer pool reaching
+`max_pool_size`, Envoy failing the upstream, the gateway shedding traffic with 429s, an
+upstream timing out after retries, and one line showing health recovered. `small` is
+exactly those five lines; `medium` and `large` spread them through ordinary traffic whose
+statuses, hosts and latencies are drawn per request, so pressing a size again writes a
+different burst rather than the same text. The draw keeps most requests succeeding,
+because a burst where every line failed reads as a total outage rather than an incident,
+and timestamps are assigned after the lines are shuffled so the burst reads forward.
 
 Two rules hold it in place. Every line is written in a shape `parse_log_line` accepts,
 because the pattern anchors at the start of the line and `process_raw_logs` strips only
 the whole string, so an indented fixture lands in `metadata.unparseable_lines` while a
 report still renders — which is what issue #16 hid. And an unknown size answers 400
 naming the accepted sizes rather than returning an empty burst, which would read as a
-sample with nothing in it. `tests/test_sample_logs.py` parses every line of every size
-and checks the burst carries failures; `tests/test_dashboard.py` checks the buttons name
-sizes the endpoint serves.
+sample with nothing in it. `tests/test_sample_logs.py` parses every line of every size and
+checks the burst carries failures and mostly succeeding requests;
+`tests/test_dashboard.py` checks the chips name sizes the endpoint serves and that the
+info line sits above them.
 
 ## Rules for changing this surface
 
