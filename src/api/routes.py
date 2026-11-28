@@ -670,6 +670,24 @@ SEVERITY_CHIP_CLASSES = {
     "INFO": "text-slate-400 border-slate-700 bg-slate-900",
 }
 
+# Glass for the surfaces that show results: the report card, the stored-report notice and
+# the empty results panel are the same treatment, so the output column reads as one
+# material. Input controls stay solid slate, since a textarea or a menu behind a blur is
+# harder to read than the report it feeds. The hairline is `white/25` rather than the
+# `white/50` a glass example usually carries: over the near-black page a half-white
+# border reads as a hard outline and competes with the coloured severity chips, which
+# keep their classes untouched.
+# Split so a tinted panel (the amber notice) can carry the same depth without inheriting
+# the neutral fill and border.
+GLASS_SHADOW_CLASSES = (
+    "shadow-[inset_0_1px_0_rgba(255,255,255,0.10),"
+    "0_12px_32px_-12px_rgba(2,6,23,0.75)]"
+)
+
+GLASS_PANEL_CLASSES = (
+    f"bg-black/20 backdrop-blur-sm border border-white/25 {GLASS_SHADOW_CLASSES}"
+)
+
 
 def _stamp(value: Any) -> str:
     """Short timestamp for the recent-reports list; the database stores UTC."""
@@ -692,8 +710,10 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
             payload["storage"].get("reason") or "report storage is unavailable"
         )
         return (
-            '<div id="storage-status" class="rounded-lg border border-amber-700/40 '
-            'bg-amber-900/20 px-3 py-2 mb-4 flex items-center justify-between gap-3">'
+            '<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 flex '
+            "items-center justify-between gap-3 bg-amber-900/20 backdrop-blur-sm "
+            "border border-amber-700/40 "
+            f'{GLASS_SHADOW_CLASSES}">'
             '<span class="text-xs uppercase tracking-wider text-amber-200">'
             "No report history</span>"
             f'<span class="text-xs font-mono text-amber-300 break-all">'
@@ -737,8 +757,9 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
     )
 
     return (
-        '<div id="storage-status" class="border-b border-slate-800 pb-3 mb-4">'
-        '<div class="flex items-center justify-between gap-3 mb-2">'
+        f'<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 {GLASS_PANEL_CLASSES}">'
+        '<div class="flex items-center justify-between gap-3 mb-2 pb-2 '
+        'border-b border-white/10">'
         '<span class="text-xs uppercase tracking-wider text-slate-400">'
         "Stored reports</span>"
         f'<span class="text-xs text-slate-300">{int(payload["total"])} stored '
@@ -813,7 +834,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             ts = getattr(a, "timestamp", "")
 
         anomalies_list.append(f"""
-            <div class="p-2 rounded bg-slate-900/60 border border-slate-700/50 space-y-1">
+            <div class="p-2 rounded bg-white/5 border border-white/10 space-y-1">
                 <div class="flex items-center justify-between text-xs font-mono text-slate-400">
                     <span class="text-rose-400 font-semibold">[{_esc(svc)}]{f' Error {_esc(code)}' if code else ''}</span>
                     <span class="text-[10px] text-slate-500">{_esc(ts)}</span>
@@ -879,8 +900,8 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         )
 
     return f"""
-    <div class="p-6 bg-slate-800 rounded-xl border border-slate-700 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-700 pb-3">
+    <div class="p-6 rounded-xl space-y-4 {GLASS_PANEL_CLASSES}">
+        <div class="flex items-center justify-between border-b border-white/10 pb-3">
             <div class="flex items-center space-x-3">
                 <span class="px-3 py-1 text-xs font-semibold rounded-full border {sev_class}">
                     {severity}
@@ -894,7 +915,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         {degraded_note}
         {provenance_note}
 
-        <div class="grid grid-cols-2 gap-4 text-xs py-2 border-y border-slate-700/50">
+        <div class="grid grid-cols-2 gap-4 text-xs py-2 border-y border-white/10">
             <div>
                 <span class="text-slate-400 block mb-1">Affected Services:</span>
                 <div>{services_badges}</div>
@@ -912,7 +933,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             </div>
         </div>
 
-        <div class="space-y-1 pt-2 border-t border-slate-700/50">
+        <div class="space-y-1 pt-2 border-t border-white/10">
             <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">Recommended Actions:</h4>
             <ul class="text-xs text-slate-300 list-disc list-inside space-y-1">
                 {actions_html}

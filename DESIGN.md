@@ -90,6 +90,51 @@ The counts come from `report_counts()` in the repository, which reads two counts
 of pulling every stored payload. The recent rows come from `list_reports()` with a small
 limit, newest first, so the notice is a preview and not a summary of the whole table.
 
+## The visual baseline
+
+These are the classes the page had before the glass treatment, written down so the revert
+is a list to restore rather than a hunt through old commits.
+
+- Page: `bg-slate-950` on the `html` element with `text-slate-100`; header
+  `bg-slate-900/80` above a `border-slate-800` rule.
+- Both columns: `bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-2xl`.
+- Input pane: textarea `bg-slate-950 border border-slate-800 rounded-lg` with mono
+  `text-slate-200` and `focus:ring-2 focus:ring-sky-500`; the primary action is
+  `bg-sky-600 hover:bg-sky-500 text-white`, secondary actions and Serving menu rows are
+  `bg-slate-800 hover:bg-slate-700 text-slate-300`.
+- Report card: `p-6 bg-slate-800 rounded-xl border border-slate-700`, inner rules
+  `border-slate-700` and `border-slate-700/50`, anomaly rows
+  `bg-slate-900/60 border border-slate-700/50`.
+- Severity chips: `SEVERITY_CHIP_CLASSES` in `src/api/routes.py`, rose, amber, yellow and
+  emerald text over a tinted fill with a matching border. They are the only colored
+  labels, and they stay as written under any surface treatment.
+- Notices: disabled storage is `bg-amber-900/20 border border-amber-700/40` with
+  `text-amber-200` and `text-amber-300`; a degraded analysis note is `text-amber-400`.
+- Empty results panel: `border-2 border-dashed border-slate-800 rounded-lg` over
+  `bg-slate-950/50`, with `text-slate-400` and `text-slate-600` text.
+- Type: sub-headings are `text-xs font-semibold text-slate-300 uppercase tracking-wider`;
+  timestamps and log lines are mono, `text-slate-400` or `text-slate-500` at
+  `text-[10px]`.
+- Layout: twelve columns, five for input and seven for output, collapsing to one column
+  below the `lg` breakpoint.
+
+## Glass on the output surfaces
+
+The surfaces that show results — the right column, the empty results panel, the report
+card and the stored-report notice — carry one treatment so the output column reads as a
+single material. `GLASS_PANEL_CLASSES` in `src/api/routes.py` is `bg-black/20`,
+`backdrop-blur-sm`, `border border-white/25` and a shadow that adds a top highlight plus a
+soft drop; the page puts a faint radial wash behind the grid so the blur has something to
+work on, since a blurred panel over a flat near-black page would read as a plain dark fill.
+
+Input controls keep the solid slate from the baseline: a textarea, a button and a menu
+behind a blur are harder to read than the report they feed. Inside a glass panel the rules
+become `border-white/10` and a row `bg-white/5`, while severity chips, the amber degraded
+note and the escalation badge keep their existing classes, so a label's meaning does not
+change with the surface it sits on. The hairline is `white/25` rather than the `white/50`
+glass examples usually carry, because a half-white border over the near-black page reads as
+a hard outline and competes with the colored chips.
+
 ## The sample burst
 
 The *Load Sample Error Burst* button writes lines the parser accepts, one string per line
@@ -111,3 +156,6 @@ button loads, so the example cannot drift away from the pinned format unnoticed.
   database is simulated with a path SQLite cannot open.
 - Severity chip classes live in `SEVERITY_CHIP_CLASSES` so the report view and the notice
   colour the same levels the same way.
+- `GLASS_PANEL_CLASSES` renders the report card and the notice, and `src/web/index.html`
+  repeats the same classes on the column that wraps them. Changing one without the other
+  leaves the output column in two materials.
