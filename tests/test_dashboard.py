@@ -40,20 +40,23 @@ def test_dashboard_wires_the_stored_report_notice():
     assert "storage-refresh" in html
 
 
-def test_dashboard_sample_logs_all_parse():
-    """The sample burst is the project's own example, so pressing the button must load
-    lines the parser accepts. parse_log_line anchors at the start of the line and
-    process_raw_logs strips only the whole string, so indented lines silently count as
-    unparseable — which is what this guards against."""
+def test_dashboard_wires_every_sample_size():
+    """The size buttons name sizes the endpoint actually serves, and the loader fetches
+    from it rather than carrying its own lines. A button that asked for a size the
+    endpoint rejects would leave the pane empty and read like a broken demo."""
     html = client.get("/").text
-    block = html.split("function loadSampleLogs")[1]
-    block = block.split("getElementById('raw_logs')")[0]
-    lines = re.findall(r"'(\d{4}-\d{2}-\d{2}[^']*)'", block)
+    buttons = re.findall(r"loadSampleLogs\('([a-z]+)'\)", html)
+    assert sorted(buttons) == ["large", "medium", "random", "small"]
+    assert "/api/v1/sample_logs" in html
 
-    assert len(lines) == 5
-    entries = [parse_log_line(line) for line in lines]
-    unparseable = [line for line, entry in zip(lines, entries) if entry is None]
-    assert not unparseable, f"sample lines the parser rejects: {unparseable}"
 
-    # Four of the five carry a 4xx/5xx status, which is what the engine filters on.
-    assert sum(1 for entry in entries if entry["status"] >= 400) == 4
+def test_dashboard_sample_burst_parses():
+    """What the buttons load must survive the parser. parse_log_line anchors at the start
+    of the line and process_raw_logs strips only the whole string, so indented lines
+    silently count as unparseable — which is what issue #16 hid."""
+    for size in ("small", "medium", "large", "random"):
+        response = client.get(f"/api/v1/sample_logs?size={size}")
+        assert response.status_code == 200
+        lines = response.text.splitlines()
+        unparseable = [line for line in lines if parse_log_line(line) is None]
+        assert not unparseable, f"{size} lines the parser rejects: {unparseable[:3]}"

@@ -39,11 +39,16 @@
         <section class="lg:col-span-5 flex flex-col bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-2xl">
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Raw Telemetry Ingestion</h2>
-                <button type="button"
-                    onclick="loadSampleLogs()"
-                    class="text-xs text-sky-400 hover:text-sky-300 uppercase transition-colors">
-                + Load Sample Error Burst
-                </button>
+                <div class="flex items-center space-x-1" role="group" aria-label="Sample burst size">
+                    <button type="button" onclick="loadSampleLogs('small')"
+                            class="px-2 py-1 text-xs uppercase text-sky-400 hover:text-sky-300 hover:bg-slate-800 rounded transition-colors">Small</button>
+                    <button type="button" onclick="loadSampleLogs('medium')"
+                            class="px-2 py-1 text-xs uppercase text-sky-400 hover:text-sky-300 hover:bg-slate-800 rounded transition-colors">Medium</button>
+                    <button type="button" onclick="loadSampleLogs('large')"
+                            class="px-2 py-1 text-xs uppercase text-sky-400 hover:text-sky-300 hover:bg-slate-800 rounded transition-colors">Large</button>
+                    <button type="button" onclick="loadSampleLogs('random')"
+                            class="px-2 py-1 text-xs uppercase text-sky-400 hover:text-sky-300 hover:bg-slate-800 rounded transition-colors">Random</button>
+                </div>
             </div>
 
             <form hx-post="/api/v1/triage"
@@ -120,12 +125,13 @@
 
     </main>
 
-    <!-- Helper JS for loading sample telemetry logs.
-        parse_log_line accepts two shapes: the pinned line
+    <!-- Sample telemetry loader. The lines come from /api/v1/sample_logs, whose text is
+        built in src/sample_logs.py, so the demo lives in one place and can be tested
+        without reading this file. parse_log_line accepts two shapes: the pinned line
         "2026-09-01 12:00:00 [INFO] 200 45ms - GET /api/v1/health" and the key-value
-        variant `2026-09-22T21:14:02.102Z [ERROR] status=500 latency=482ms msg="..."`.
-        The pattern is anchored at the start of the line, so a sample line that arrives
-        with leading spaces is counted as unparseable rather than trimmed.
+        variant `2026-11-28T09:12:00.000Z [ERROR] status=500 latency=1204ms msg="..."`.
+        The pattern is anchored at the start of the line, so a line that arrives with
+        leading spaces is counted as unparseable rather than trimmed.
     -->
     <script>
         function toggleModeMenu() {
@@ -194,19 +200,22 @@
                 + '<p class="mt-2 font-mono text-xs break-all">' + detail + '</p></div>';
         }
 
-        function loadSampleLogs() {
-            // One string per line, joined afterwards. A template literal indented to line
-            // up with the source would hand the textarea leading spaces, and the parser
-            // anchors at the start of the line: only the first line ever parsed.
-            const sampleLogs = [
-                '2026-09-22T21:14:02.102Z [ERROR] status=500 latency=482ms msg="Database Connection Timeout on pool acquisition"',
-                '2026-09-22T21:14:02.115Z [ERROR] status=503 latency=120ms msg="Redis cluster unreachable host=10.0.4.12"',
-                '2026-09-22T21:14:02.150Z [WARN]  status=429 latency=15ms  msg="Rate limiter triggered user_id=89231"',
-                '2026-09-22T21:14:02.210Z [ERROR] status=500 latency=850ms msg="Failed to render template user_dashboard"',
-                '2026-09-22T21:14:02.301Z [INFO]  status=200 latency=42ms  msg="GET /api/v1/health operational"',
-            ].join('\n');
-
-            document.getElementById('raw_logs').value = sampleLogs;
+        function loadSampleLogs(size) {
+            // The burst is served by /api/v1/sample_logs so the lines stay in one place
+            // (src/sample_logs.py) and can be tested without reading this page. Plain
+            // text goes straight into the textarea; a rejected size names the accepted
+            // sizes instead of leaving the pane empty.
+            fetch(`/api/v1/sample_logs?size=${encodeURIComponent(size)}`)
+                .then((response) => {
+                    if (!response.ok) {
+                        return response.json().then((body) => {
+                            console.warn('Sample request failed:', body.error);
+                        });
+                    }
+                    return response.text().then((text) => {
+                        document.getElementById('raw_logs').value = text;
+                    });
+                });
         }
     </script>
 </body>

@@ -182,6 +182,9 @@ Then open <http://127.0.0.1:8001> in a browser. The application provides:
   (switch it for this process — see "Switching the backend at runtime")
 - Stored reports: `GET /api/v1/reports`, `GET /api/v1/reports/{id}`,
   `DELETE /api/v1/reports/{id}` — see "Store triage reports"
+- Sample log burst: `GET /api/v1/sample_logs?size=small|medium|large|random` — plain
+  text the dashboard's size buttons load into the input pane, described under "The
+  sample burst" in `DESIGN.md`
 
 `TRIAGE_MODE` defaults to `mock` when unset, so the dashboard analyzes logs offline with
 the heuristic analyzer. Note that the committed root `.env` currently sets
