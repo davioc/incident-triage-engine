@@ -115,6 +115,13 @@ checks the burst carries failures and mostly succeeding requests;
 `tests/test_dashboard.py` checks the chips name sizes the endpoint serves and that the
 info line sits above them.
 
+The picker reads as a choice, not a set of buttons. The info line above the chips names
+randomized cloud incident logs and says the size fills the pane below, because "what to
+load" alone did not say how much or whether pressing it again changed anything. An
+unpressed chip is a translucent pill over the column; the pressed one carries a saturated
+indigo fill, a top highlight, a soft drop and the checkmark, so the size behind the text
+on screen is the obvious focal point.
+
 ## Rules for changing this surface
 
 - Anything rendered from report content is escaped (`_esc` in `src/api/routes.py`).

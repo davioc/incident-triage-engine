@@ -52,10 +52,12 @@ def test_dashboard_offers_the_sizes_the_endpoint_serves():
 
 def test_dashboard_explains_the_chips_above_them():
     """A reader has to know what the sizes load before pressing one, so the info line sits
-    above the chips and says the burst is synthetic."""
+    above the chips and names randomized cloud incident logs rather than describing the
+    generator."""
     html = client.get("/").text
-    assert "Synthetic cloud incident" in html
-    assert html.index("Synthetic cloud incident") < html.index('data-size="small"')
+    info = "Randomized cloud incident logs"
+    assert info in html
+    assert html.index(info) < html.index('data-size="small"')
 
 
 def test_dashboard_marks_the_pressed_chip_and_clears_the_pane():
