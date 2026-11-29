@@ -5,12 +5,31 @@ markup are shared too: two copies of a helper would drift out of step with the p
 they are meant to check.
 """
 
+import os
 import re
 
 import pytest
 
-from src.config import settings
-from src.db import Base, get_engine, reset_engine
+# The offline suite must not read a developer's `.env`. `src/main.py` calls
+# `load_dotenv()` the moment a served-page test imports the app, and that mutates
+# `os.environ` partway through collection, so which tests see the ambient values
+# depends on import order: with `TRIAGE_MODE=mock` on the machine, the analyzer
+# tests take the offline path, and with a webhook secret on the machine the
+# "not configured" test fails. Clearing the keys here makes a local run match CI,
+# which has no `.env` at all. Tests that need a value set it themselves.
+for _key in (
+    "TRIAGE_MODE",
+    "OPENAI_API_KEY",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_MODEL",
+    "GITHUB_WEBHOOK_SECRET",
+    "LINEAR_WEBHOOK_SECRET",
+    "DATABASE_URL",
+):
+    os.environ.pop(_key, None)
+
+from src.config import settings  # noqa: E402
+from src.db import Base, get_engine, reset_engine  # noqa: E402
 
 MEMORY_URL = "sqlite:///:memory:"
 
