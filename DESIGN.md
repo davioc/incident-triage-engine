@@ -90,6 +90,108 @@ The counts come from `report_counts()` in the repository, which reads two counts
 of pulling every stored payload. The recent rows come from `list_reports()` with a small
 limit, newest first, so the notice is a preview and not a summary of the whole table.
 
+## The visual baseline
+
+These are the classes the page had before the glass treatment, written down so the revert
+is a list to restore rather than a hunt through old commits. They describe the dark theme;
+the light theme mirrors them, and the pair below is what the page ships now.
+
+- Page: `bg-slate-950` on the `html` element with `text-slate-100`; header
+  `bg-slate-900/80` above a `border-slate-800` rule.
+- Both columns: `bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-2xl`.
+- Input pane: textarea `bg-slate-950 border border-slate-800 rounded-lg` with mono
+  `text-slate-200` and `focus:ring-2 focus:ring-sky-500`; the primary action is
+  `bg-sky-600 hover:bg-sky-500 text-white`, secondary actions and Serving menu rows are
+  `bg-slate-800 hover:bg-slate-700 text-slate-300`.
+- Report card: `p-6 bg-slate-800 rounded-xl border border-slate-700`, inner rules
+  `border-slate-700` and `border-slate-700/50`, anomaly rows
+  `bg-slate-900/60 border border-slate-700/50`.
+- Severity chips: `SEVERITY_CHIP_CLASSES` in `src/api/routes.py`, rose, amber, yellow and
+  emerald text over a tinted fill with a matching border. They are the only colored
+  labels, and they stay as written under any surface treatment.
+- Notices: disabled storage is `bg-amber-900/20 border border-amber-700/40` with
+  `text-amber-200` and `text-amber-300`; a degraded analysis note is `text-amber-400`.
+- Empty results panel: `border-2 border-dashed border-slate-800 rounded-lg` over
+  `bg-slate-950/50`, with `text-slate-400` and `text-slate-600` text.
+- Type: sub-headings are `text-xs font-semibold text-slate-300 uppercase tracking-wider`;
+  timestamps and log lines are mono, `text-slate-400` or `text-slate-500` at
+  `text-[10px]`.
+- Layout: twelve columns, five for input and seven for output, collapsing to one column
+  below the `lg` breakpoint.
+
+## Glass on the output surfaces
+
+The surfaces that show results — the right column, the empty results panel, the report
+card and the stored-report notice — carry one treatment so the output column reads as a
+single material. It is two tokens, spelled the same in `GLASS_PANEL_CLASSES`
+(`src/api/routes.py`) and on the column in `src/web/index.html`:
+
+- Glass fill: `bg-white/60` in light, `dark:bg-white/10` in dark.
+- Glass border: `border-slate-900/10` in light, `dark:border-white/15` in dark.
+- Inside a glass panel the rules use the border token without its width
+  (`GLASS_RULE_CLASSES`) and a row uses `GLASS_ROW_CLASSES`.
+- The shadow carries a top highlight and a soft drop in both themes.
+
+Controls sit on the glass rather than beside it, spelled as tokens in
+`src/api/routes.py` and identically in `src/web/index.html`:
+
+- Primary action: `CTA_CLASSES` — `bg-indigo-600` with `hover:bg-indigo-500`, white text,
+  `shadow-lg shadow-indigo-500/25` and an inset top highlight. A saturated fill is what
+  leaves a focal point on translucent surfaces; a translucent button beside them would
+  give nothing to press.
+- Ghost: `GHOST_CLASSES` — `bg-slate-900/5` and `dark:bg-white/10` with the hairline
+  border and a hover shift, for *Clear*, the Serving control, the theme control and the
+  sample button.
+- Input: `INPUT_CLASSES` — `bg-white/80` and `dark:bg-slate-950/60` with a hairline
+  border, then `focus:border-indigo-500` and `focus:ring-2 focus:ring-indigo-500/20`.
+  Sinking the field darker in dark mode reads as recessed depth, so it looks like
+  something to type into rather than a panel to read. The textarea sits on the opaque
+  left column, not behind a blur.
+- Badge or pill: `BADGE_CLASSES` — a translucent indigo tint (`bg-indigo-500/15`,
+  `border-indigo-500/25`) instead of an opaque sticker, so it ties to the background orb
+  without covering the panel behind it. `NEUTRAL_PILL_CLASSES` and `ESCALATION_CLASSES`
+  follow the same shape in slate and rose.
+
+Indigo replaced sky as the accent — links (`LINK_CLASSES`), the loading spinner, the
+Serving label and the target code in the header — so controls, links and the orb are one
+hue rather than two competing ones.
+
+Severity chips keep their classes untouched under any surface treatment, so a label's
+meaning does not change with the surface it sits on; the amber notice keeps its own
+translucent tint (`AMBER_NOTE_CLASSES`) rather than inheriting the neutral glass ones.
+Text on a glass fill is themed
+(`TEXT_TITLE_CLASSES`, `TEXT_BODY_CLASSES`, `TEXT_LABEL_CLASSES`, `TEXT_META_CLASSES`)
+because the light fill is near-white and the dark theme's body text would not read on it.
+
+The faint radial wash that used to sit behind the grid is gone: it existed to give the
+blur something to work on, and with it the page looked tinted rather than glass. The
+background is the plain canvas from the baseline.
+
+## Light and dark
+
+The page supports both themes and defaults to the system preference. Tailwind v4 reads
+configuration from CSS, so `src/web/index.html` repoints the dark variant with
+`@custom-variant dark (&:where(.dark, .dark *));` and the theme is a `.dark` class on
+`<html>`. The header control names the theme in use and stores the choice under
+`triage-theme` in `localStorage`; a stored choice wins over the system, including when the
+system changes later, and no choice at all follows the system.
+
+Every class that carries a colour is spelled per theme, in both the dashboard and the
+fragments rendered from `src/api/routes.py`. Adding a class with only a dark value makes
+the light theme unreadable, which is the mistake to watch for here.
+
+## Sections worth finding in the console
+
+The page names its major parts so an inspector can jump straight to one: `#header-nav`,
+`#dashboard-grid`, `#ingestion-column`, `#analysis-column`, `#action-row`,
+`#triage-results`, `#storage-status` and `#mode-control`.
+
+`#triage-results` is canvas, not a bordered slot: `bg-slate-50` in light and
+`dark:bg-slate-950`, no border at all (the dashed outline read as a field waiting to be
+filled), with one decorative orb behind the empty-state icon in
+`bg-indigo-400/30` and `dark:bg-indigo-600/30`. Elements swapped into it — report cards,
+notices, error cards — keep their own classes; the panel sets the surface, not the type.
+
 ## The sample burst
 
 The three chips over the input pane load a burst of `small`, `medium` or `large` lines
@@ -118,9 +220,12 @@ info line sits above them.
 The picker reads as a choice, not a set of buttons. The info line above the chips names
 randomized cloud incident logs and says the size fills the pane below, because "what to
 load" alone did not say how much or whether pressing it again changed anything. An
-unpressed chip is a translucent pill over the column; the pressed one carries a saturated
-indigo fill, a top highlight, a soft drop and the checkmark, so the size behind the text
-on screen is the obvious focal point.
+unpressed chip is a translucent pill over the column — `bg-slate-900/5` with a
+`border-slate-900/10` hairline in light, `dark:bg-white/10` with `dark:border-white/15` in
+dark — and the pressed one carries a saturated indigo fill, a top highlight, a soft drop
+and the checkmark, so the size behind the text on screen is the obvious focal point. The
+pressed fill needs no light spelling: white text on indigo-600 reads on a light column as
+well as a dark one, and that is the one saturated fill on the input pane.
 
 ## Rules for changing this surface
 
@@ -134,3 +239,9 @@ on screen is the obvious focal point.
   database is simulated with a path SQLite cannot open.
 - Severity chip classes live in `SEVERITY_CHIP_CLASSES` so the report view and the notice
   colour the same levels the same way.
+- `GLASS_PANEL_CLASSES` renders the report card and the notice, and `src/web/index.html`
+  repeats the same fill and border tokens on the column that wraps them. Changing one
+  without the other leaves the output column in two materials.
+- A colour class is spelled for both themes. A class that only names a dark value is a
+  light-theme bug, and the offline dashboard tests read the served HTML, so the markup a
+  browser actually receives is what gets checked.
