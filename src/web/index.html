@@ -61,6 +61,79 @@
                         0 10px 24px -12px rgba(79, 70, 229, 0.45);
         }
         .choice-chip[aria-pressed="true"] .chip-check { display: inline-block; }
+
+        /* Scrollbars are the one part of a glass panel the browser draws, and its default
+           is a grey channel with a grey thumb — a fourth material beside a translucent
+           fill, a white hairline and an indigo chip. This restates them in the tokens the
+           panels already use: a thin channel, a transparent track so the fill keeps
+           showing through it, and a thumb that takes the hue of *Analyze & Triage Payload*
+           rather than grey, so the page has one control colour across the button, the
+           links, the orb and the scrollbars. The thumb is a tint of that hue, not the
+           button's solid fill: a scrollbar appears only while a pane is hovered or
+           scrolling, and a second solid indigo pill would compete with the one action the
+           page is built around. Hover deepens toward the button's own indigo-500, and the
+           thumb keeps a hairline so it has an edge the way a panel does. The gutter is
+           reserved whether or not a scrollbar is drawn, so a burst that crosses the pane
+           height never reflows the copy beside it; that is why no extra padding sits
+           here. The track stops short of the corners so a thumb never pokes into a
+           `rounded-xl` card.
+
+           The two ways of styling a scrollbar cannot both apply in one browser: a browser
+           ignores the `::-webkit-scrollbar` family on any element whose computed
+           `scrollbar-color` is anything but `auto`, and Chrome, Edge and Safari support
+           the standard properties as well as the pseudo-elements. Declaring both therefore
+           silences the pseudo-elements in Chrome and leaves its plain grey thumb in place.
+           So the standard pair is scoped to Firefox, which has no pseudo-elements, and the
+           pseudo-elements stay unscoped for every other browser. */
+        .glass-scroll {
+            scrollbar-gutter: stable;
+        }
+
+        /* Firefox alone. `-moz-appearance` exists nowhere else, so this guard is the only
+           way to give Firefox the standard properties without disarming Chrome. */
+        @supports (-moz-appearance: none) {
+            .glass-scroll {
+                scrollbar-width: thin;
+                scrollbar-color: rgba(79, 70, 229, 0.55) transparent;
+            }
+
+            .dark .glass-scroll {
+                scrollbar-color: rgba(165, 180, 254, 0.35) transparent;
+            }
+        }
+
+        /* Chrome, Edge and Safari paint scrollbars through these pseudo-elements; Firefox
+           has no equivalent, so the block above is the whole of its treatment. */
+        .glass-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+
+        /* No arrow buttons, deliberately: a 6px channel has no room for them, and dragging
+           the thumb already scrolls, so buttons would be a second affordance for the same
+           job. Declared rather than left out so Chrome never renders its own. */
+        .glass-scroll::-webkit-scrollbar-button { display: none; }
+
+        .glass-scroll::-webkit-scrollbar-track {
+            background: transparent;
+            margin-block: 8px;
+        }
+
+        .glass-scroll::-webkit-scrollbar-thumb {
+            background-color: rgba(79, 70, 229, 0.55);       /* indigo-600 */
+            border-radius: 9999px;
+            border: 1px solid rgba(255, 255, 255, 0.40);
+        }
+
+        .glass-scroll::-webkit-scrollbar-thumb:hover {
+            background-color: rgba(99, 102, 241, 0.85);      /* indigo-500 */
+        }
+
+        .dark .glass-scroll::-webkit-scrollbar-thumb {
+            background-color: rgba(165, 180, 254, 0.35);     /* indigo-300 */
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        .dark .glass-scroll::-webkit-scrollbar-thumb:hover {
+            background-color: rgba(129, 140, 248, 0.70);     /* indigo-400 */
+        }
     </style>
 </head>
 <body class="h-full flex flex-col font-sans antialiased" hx-ext="json-enc">
@@ -99,7 +172,7 @@
     <!-- Main Dashboard Grid. The grid scrolls rather than clips: below the `lg` breakpoint
          the two columns stack into one column taller than the viewport, and with
          `overflow-hidden` the report's first and last lines fell outside the page. -->
-    <main id="dashboard-grid" class="flex-1 min-h-0 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-y-auto">
+    <main id="dashboard-grid" class="flex-1 min-h-0 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-y-auto glass-scroll">
 
         <!-- Left Column: Log Input Controls (5 cols). Glass, like the rest of the page;
              the field inside it stays opaque, because a place to type must not be
@@ -160,7 +233,7 @@
                               required
                               minlength="10"
                               placeholder="Place unstructured log lines here..."
-                              class="w-full flex-1 min-h-[240px] lg:min-h-[350px] p-4 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-none leading-relaxed transition-colors"></textarea>
+                              class="w-full flex-1 min-h-[240px] lg:min-h-[350px] p-4 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-none leading-relaxed transition-colors glass-scroll"></textarea>
                 </div>              
             
                 <!-- Action row: the backend control, the submit button and the reset. All
@@ -200,7 +273,7 @@
              height and internal scroll apply only at `lg`, where the two columns sit
              side by side; below that the column grows with its content and the page
              scrolls. -->
-        <section id="analysis-column" class="lg:col-span-7 lg:h-full lg:overflow-y-auto bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] rounded-xl p-5 flex flex-col min-h-0">
+        <section id="analysis-column" class="lg:col-span-7 lg:h-full lg:overflow-y-auto bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] rounded-xl p-5 flex flex-col min-h-0 glass-scroll">
             <!-- No rule under this header: the notice and the report area below it already
                  have their own surfaces, so the hairline separated nothing and read as a
                  line drawn across the panel. -->
@@ -232,7 +305,7 @@
                  icon. The content is pushed to the middle by the wrapper's own margins
                  rather than by centring inside a clipped box, so a long report scrolls
                  instead of losing its first and last lines. -->
-            <div id="triage-results" class="flex-1 min-h-0 flex flex-col overflow-y-auto text-center p-8 rounded-lg bg-slate-50 dark:bg-slate-950 relative">
+            <div id="triage-results" class="flex-1 min-h-0 flex flex-col overflow-y-auto text-center p-8 rounded-lg bg-slate-50 dark:bg-slate-950 relative glass-scroll">
                 <!-- The orb paints over the canvas and under the empty-state content, so
                      the icon stays legible; only this wrapper is positioned, and the
                      elements inside keep their own classes. -->
