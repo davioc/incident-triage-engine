@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Service Health — Incident Triage Engine</title>
+    <!-- The same three faces the dashboard loads, so a health page and a triage page
+         read as one product rather than as two applications. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Tailwind v4 reads configuration from CSS rather than a JS config object. The dark
+         variant is repointed to a `.dark` class on <html> so the header toggle is the
+         authority, exactly as on the dashboard, and the three faces above become the
+         `font-sans`, `font-heading` and `font-mono` utilities. -->
+    <style type="text/tailwindcss">
+        @custom-variant dark (&:where(.dark, .dark *));
+
+        @theme {
+            --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+            --font-heading: "Plus Jakarta Sans", "Inter", ui-sans-serif, sans-serif;
+            --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+        }
+    </style>
+    <style>
+        /* Subpixel antialiasing softens small light text on a dark glass fill; smoothing
+           it out is what makes the quiet slate copy readable. */
+        body {
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Nav pills are controls, spelled identically to the dashboard's. The active
+           view comes from `aria-current="page"`, which the server sets from the route it
+           served, so this rule is the only place the current state is stated. It arrives
+           from `page_context`, so the dashboard and this page cannot drift apart. */
+        {{NAV_ACTIVE_CSS}}
+    </style>
+</head>
+<body class="h-full flex flex-col font-sans antialiased">
+
+    <!-- Header. Same glass material, same controls and the same nav cluster as the
+         dashboard; *Health* is the current view here, so the dot lives on that pill and
+         nowhere else. -->
+    <header id="header-nav" class="bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+            <h1 class="text-xl bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Service Health</h1>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
+            <nav id="header-nav-cluster" class="flex items-center space-x-1.5" aria-label="Views">
+                <a href="/" class="nav-pill inline-flex items-center space-x-1.5 px-2 py-1 rounded bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-700 dark:text-slate-200 transition-colors">Dashboard</a>
+                <a href="/health" class="nav-pill inline-flex items-center space-x-1.5 px-2 py-1 rounded bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-700 dark:text-slate-200 transition-colors" aria-current="page"><span class="inline-block w-2 h-2 rounded-full {{STATUS_DOT_CLASS}}"></span><span>Health</span></a>
+                <a href="/docs" class="nav-pill inline-flex items-center space-x-1.5 px-2 py-1 rounded bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-700 dark:text-slate-200 transition-colors">Docs</a>
+            </nav>
+            <!-- The source line is the detail a reader only needs once the row has room
+                 for it; the pills, the badge and the theme control stay at every width. -->
+            <span class="hidden sm:inline-block w-px h-4 bg-slate-200 dark:bg-slate-800"></span>
+            <span class="hidden sm:inline">Source: <code class="text-indigo-600 dark:text-indigo-300 font-mono">/api/v1/health</code></span>
+            <span class="inline-block w-px h-4 bg-slate-200 dark:bg-slate-800"></span>
+            <!-- Version comes from src/config.py Settings.VERSION -->
+            <span class="bg-slate-900/5 text-slate-700 px-2 py-1 rounded border border-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:border-white/15 font-mono">v{{VERSION}}</span>
+            <!-- Theme control. Light and dark are a choice rather than a fixed surface, so
+                 the control names the theme in use; the choice is kept in localStorage and
+                 the system preference applies only until one is made. -->
+            <button type="button" id="theme-toggle" onclick="toggleTheme()"
+                    class="inline-flex items-center space-x-1.5 px-2 py-1 rounded bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-700 dark:text-slate-200 transition-colors">
+                <svg id="theme-icon-sun" class="w-3.5 h-3.5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 3v1m0 16v1m4.22-14.22l.7-.7M5.08 18.92l.7-.7M3 12h1m16 0h1M5.08 5.08l.7.7M18.92 18.92l-.7-.7M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                </svg>
+                <svg id="theme-icon-moon" class="w-3.5 h-3.5 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20.35 9.65A8 8 0 019.35 20.65 8 8 0 0120.35 9.65z"></path>
+                </svg>
+                <span id="theme-toggle-label">Dark</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- The facts, read once when the page is served. Each line names a thing an operator
+         would otherwise have to curl for; none of them is copied into this file. -->
+    <main id="health-grid" class="flex-1 min-h-0 max-w-7xl w-full mx-auto p-6 overflow-y-auto">
+        <div id="health-panel" class="p-6 rounded-xl space-y-4 bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)]">
+            <div class="flex items-center justify-between border-b border-slate-900/10 dark:border-white/15 pb-3">
+                <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">What this process is doing</p>
+                <span class="bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 px-2 py-1 rounded font-mono text-[11px]">rendered per request</span>
+            </div>
+
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs py-2 border-y border-slate-900/10 dark:border-white/15">
+                <div class="p-2 rounded bg-slate-900/5 dark:bg-white/5 border border-slate-900/10 dark:border-white/15 space-y-1">
+                    <dt class="text-slate-600 dark:text-slate-300 font-mono">Triage mode</dt>
+                    <dd class="text-slate-800 dark:text-slate-100 font-mono">{{MODE}}</dd>
+                </div>
+                <div class="p-2 rounded bg-slate-900/5 dark:bg-white/5 border border-slate-900/10 dark:border-white/15 space-y-1">
+                    <dt class="text-slate-600 dark:text-slate-300 font-mono">Report storage</dt>
+                    <dd class="text-slate-800 dark:text-slate-100 font-mono">{{STORAGE_STATE}}</dd>
+                    <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{{STORAGE_REASON}}</p>
+                </div>
+                <div class="p-2 rounded bg-slate-900/5 dark:bg-white/5 border border-slate-900/10 dark:border-white/15 space-y-1">
+                    <dt class="text-slate-600 dark:text-slate-300 font-mono">Server identity</dt>
+                    <dd class="text-slate-800 dark:text-slate-100 font-mono">{{HOSTNAME}} · pid {{PID}}</dd>
+                    <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{{ADDRESS}}</p>
+                </div>
+                <div class="p-2 rounded bg-slate-900/5 dark:bg-white/5 border border-slate-900/10 dark:border-white/15 space-y-1">
+                    <dt class="text-slate-600 dark:text-slate-300 font-mono">Webhook sources</dt>
+                    <dd class="text-slate-800 dark:text-slate-100 font-mono">github {{GITHUB_SECRET}}</dd>
+                    <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">linear {{LINEAR_SECRET}}</p>
+                </div>
+            </dl>
+
+            <p class="text-xs text-slate-600 dark:text-slate-300 space-y-1 pt-2 border-t border-slate-900/10 dark:border-white/15">
+                Disabled storage counts as degraded, so a development run shows an amber dot:
+                triage still answers, but nothing is kept. The dot is emerald only when the
+                process also stores its reports, and the pulse means live rather than
+                decorated. <a href="/api/v1/health" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/health</a>
+                returns the same facts as JSON.
+            </p>
+        </div>
+    </main>
+
+    <script>
+        // Theme. `.dark` on <html> is what Tailwind's dark variant reads, repointed in the
+        // head. With no choice made the system preference decides; a choice is stored and
+        // then wins over the system, including across a system flip. One key is shared
+        // with the dashboard, so a choice made on either page carries to the other.
+        const THEME_KEY = 'triage-theme';
+
+        function readStoredTheme() {
+            try {
+                const stored = localStorage.getItem(THEME_KEY);
+                return stored === 'dark' || stored === 'light' ? stored : null;
+            } catch (error) {
+                // Storage is unavailable in a sandboxed frame; the system preference then
+                // decides, which is the same answer as a first visit.
+                return null;
+            }
+        }
+
+        function currentTheme() {
+            const stored = readStoredTheme();
+            if (stored) return stored;
+            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+
+        function applyTheme(theme) {
+            const dark = theme === 'dark';
+            document.documentElement.classList.toggle('dark', dark);
+            const label = document.getElementById('theme-toggle-label');
+            if (label) label.textContent = dark ? 'Dark' : 'Light';
+        }
+
+        function toggleTheme() {
+            const next = currentTheme() === 'dark' ? 'light' : 'dark';
+            try {
+                localStorage.setItem(THEME_KEY, next);
+            } catch (error) {
+                // The change still applies for this visit; it just is not remembered.
+            }
+            applyTheme(next);
+        }
+
+        applyTheme(currentTheme());
+
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
+            if (!readStoredTheme()) {
+                applyTheme(event.matches ? 'dark' : 'light');
+            }
+        });
+    </script>
+</body>
+</html>

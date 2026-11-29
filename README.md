@@ -186,6 +186,8 @@ python -m uvicorn src.main:app --reload --port 8001
 Then open <http://127.0.0.1:8001> in a browser. The application provides:
 
 - Dashboard: <http://127.0.0.1:8001>
+- Health page: <http://127.0.0.1:8001/health> — the same facts as `/api/v1/health`
+  rendered as glass (mode, storage state and reason, server identity, webhook secrets)
 - Health check: <http://127.0.0.1:8001/api/v1/health>
 - Interactive API documentation: <http://127.0.0.1:8001/docs>
 - Triage endpoint: `POST /api/v1/triage`

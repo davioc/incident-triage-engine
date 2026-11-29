@@ -18,11 +18,12 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 # resolve whether uvicorn or a plain interpreter starts this module.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import HTMLResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 # Standard absolute imports using 'src.'
+from src.api.routes import page_context  # noqa: E402
 from src.api.routes import router as api_router  # noqa: E402
 from src.api.webhooks import router as webhook_router  # noqa: E402
 from src.config import settings  # noqa: E402
@@ -43,13 +44,29 @@ if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
-# 4. Serve index.html at the root URL
+# 4. Serve the templates with the facts substituted
 # The badge shows Settings.VERSION rather than a copy of it, so a release bump cannot
-# leave the dashboard claiming an older version than /docs reports.
+# leave the dashboard claiming an older version than /docs reports. The same context
+# colours the status dot and fills the health page, so neither page carries a copy of a
+# fact the server already knows.
+def render(page: str, host: str) -> HTMLResponse:
+    """Serve one template with every placeholder replaced from `page_context`."""
+    html = (WEB_DIR / page).read_text(encoding="utf-8")
+    for key, value in page_context(host).items():
+        html = html.replace("{{" + key + "}}", value)
+    return HTMLResponse(content=html)
+
+
 @app.get("/", response_class=HTMLResponse)
-async def serve_dashboard():
-    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    return HTMLResponse(content=html.replace("{{VERSION}}", settings.VERSION))
+async def serve_dashboard(request: Request):
+    """The dashboard, with the badge and the status dot filled from the facts."""
+    return render("index.html", request.headers.get("host", ""))
+
+
+@app.get("/health", response_class=HTMLResponse)
+async def serve_health(request: Request):
+    """The health facts rendered as glass, beside the JSON that reports them."""
+    return render("health.html", request.headers.get("host", ""))
 
 
 if __name__ == "__main__":
