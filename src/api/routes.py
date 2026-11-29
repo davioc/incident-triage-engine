@@ -683,8 +683,8 @@ def render_mode_html(state: Dict[str, Any]) -> str:
     return f"""
     <div id="mode-control" class="relative shrink-0">
         <button type="button" onclick="toggleModeMenu()" aria-haspopup="true"
-            class="px-4 py-2.5 rounded-lg text-sm transition-colors whitespace-nowrap
-            flex items-center space-x-2 {GHOST_CLASSES}">
+            class="{CONTROL_SIZE_CLASSES} whitespace-nowrap space-x-2
+            transition-colors {GHOST_CLASSES}">
             <span>Serving</span>
             <span class="text-indigo-600 dark:text-indigo-300 font-semibold">{_esc(mode_label(state))}</span>
             <svg class="w-3 h-3 {TEXT_META_CLASSES}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -692,9 +692,9 @@ def render_mode_html(state: Dict[str, Any]) -> str:
             </svg>
         </button>
         <div id="mode-menu" class="hidden absolute bottom-full left-0 mb-2 w-60
-            bg-white/90 dark:bg-slate-950/80 backdrop-blur border border-slate-900/10
-            dark:border-white/15 rounded-lg shadow-xl p-2 space-y-1 z-20">
-            <p class="text-[10px] uppercase tracking-wider {TEXT_META_CLASSES} px-2">Analysis backend</p>
+            bg-white/90 dark:bg-slate-950/80 backdrop-blur {GLASS_BORDER_CLASSES}
+            rounded-lg shadow-xl p-2 space-y-1 z-20">
+            <p class="text-[10px] uppercase tracking-wider {TEXT_EYEBROW_CLASSES} px-2">Analysis backend</p>
             {''.join(rows)}
             {warning}
             <!-- Where requests go, in the same 10px mono footnote as the info lines on
@@ -713,28 +713,45 @@ SEVERITY_CHIP_CLASSES = {
     "INFO": "text-slate-400 border-slate-700 bg-slate-900",
 }
 
-# Glass for the surfaces that show results: the report card, the stored-report notice and
-# the dashboard's output column are the same treatment, so that column reads as one
-# material. Two tokens carry it, spelled the same here and in ``src/web/index.html``:
-# a fill of ``bg-white/60`` in light and ``bg-white/10`` in dark, and a border of
-# ``border-slate-900/10`` in light and ``border-white/15`` in dark. Severity chips keep
-# their classes untouched under any surface treatment.
-GLASS_FILL_CLASSES = "bg-white/60 dark:bg-white/10"
-GLASS_BORDER_CLASSES = "border border-slate-900/10 dark:border-white/15"
-# A hairline inside a glass panel is the border token without the border width.
+# Glass is one material used by every surface: the header, the input column, the output
+# column, the report card and the stored-report notice. Five tokens carry it, spelled the
+# same here and in ``src/web/index.html``: a fill of ``bg-white/25`` in light, where a
+# heavier fill reads as a card rather than a surface, and ``bg-white/10`` in dark; a
+# saturated backdrop so the blur behind a light panel picks up colour instead of grey; a
+# diagonal sheen; a bright edge in light and a quiet one in dark; and a drop shadow
+# tinted with the accent rather than a grey smudge. Severity chips keep their classes
+# untouched under any surface treatment.
+GLASS_FILL_CLASSES = "bg-white/25 dark:bg-white/10"
+GLASS_SATURATE_CLASSES = "backdrop-saturate-150"
+GLASS_SHEEN_CLASSES = (
+    "bg-linear-to-br from-white/50 to-transparent"
+    " dark:from-white/10 dark:to-transparent"
+)
+GLASS_BORDER_CLASSES = "border border-white/80 dark:border-white/15"
+# A hairline inside a glass panel is the border token without the border width. The edge
+# of a panel goes bright, but a separator inside it stays slate: a white hairline on a
+# near-white fill separates nothing.
 GLASS_RULE_CLASSES = "border-slate-900/10 dark:border-white/15"
 GLASS_ROW_CLASSES = "bg-slate-900/5 dark:bg-white/5"
 
 GLASS_SHADOW_CLASSES = (
-    "shadow-[inset_0_1px_0_rgba(255,255,255,0.6),"
-    "0_12px_32px_-12px_rgba(15,23,42,0.22)]"
-    " dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),"
-    "0_12px_32px_-12px_rgba(2,6,23,0.75)]"
+    "inset-shadow-sm inset-shadow-white/90"
+    " shadow-[0_8px_32px_0_rgba(31,38,135,0.12)]"
+    " dark:inset-shadow-sm dark:inset-shadow-white/25"
+    " dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)]"
 )
 
 GLASS_PANEL_CLASSES = (
-    f"{GLASS_FILL_CLASSES} backdrop-blur-sm"
-    f" {GLASS_BORDER_CLASSES} {GLASS_SHADOW_CLASSES}"
+    f"{GLASS_FILL_CLASSES} {GLASS_SATURATE_CLASSES} backdrop-blur-sm"
+    f" {GLASS_SHEEN_CLASSES} {GLASS_BORDER_CLASSES} {GLASS_SHADOW_CLASSES}"
+)
+
+# Buttons on the action row share one box so they scale together: the backend label
+# wraps on a narrow pane, and without a pinned height *Serving* grows while the other
+# two stay put. Padding is kept so a wrapped label still gets room, and the height is
+# what the reader sees.
+CONTROL_SIZE_CLASSES = (
+    "h-11 px-4 py-2.5 text-sm rounded-lg flex items-center justify-center"
 )
 
 # Controls sit on the glass rather than beside it. The primary action stays a saturated
@@ -756,10 +773,22 @@ INPUT_CLASSES = (
     " focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
 )
 
-# Text on a glass fill changes with the theme: the light fill is a near-white panel, so
-# the slate-100 body text of the dark theme would be unreadable on it.
-TEXT_TITLE_CLASSES = "text-slate-800 dark:text-slate-100"
-TEXT_BODY_CLASSES = "text-slate-700 dark:text-slate-200"
+# Text follows one scale: an indigo eyebrow above a section, a header that fades from the
+# top edge so it reads as glass rather than ink, solid subheaders that anchor blocks, and
+# softer body copy so the bright headers stand out. Colour is spelled for both themes;
+# size and weight are set where the class is applied, so a token never fights the font
+# size of the line it sits on.
+TEXT_EYEBROW_CLASSES = (
+    "text-xs font-semibold uppercase tracking-wider"
+    " text-indigo-600 dark:text-indigo-400"
+)
+TEXT_GRADIENT_CLASSES = (
+    "bg-linear-to-b from-slate-900 to-slate-600"
+    " dark:from-white dark:to-white/70 bg-clip-text text-transparent"
+    " font-heading font-bold tracking-tight"
+)
+TEXT_TITLE_CLASSES = "font-heading font-semibold text-slate-800 dark:text-slate-100"
+TEXT_BODY_CLASSES = "text-slate-600 dark:text-slate-300"
 TEXT_LABEL_CLASSES = "text-slate-600 dark:text-slate-300"
 TEXT_META_CLASSES = "text-slate-500 dark:text-slate-400"
 LINK_CLASSES = (
@@ -812,7 +841,8 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         return (
             '<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 flex '
             "items-center justify-between gap-3 "
-            f"{AMBER_NOTE_CLASSES} backdrop-blur-sm {GLASS_SHADOW_CLASSES}>"
+            f"{AMBER_NOTE_CLASSES} {GLASS_SATURATE_CLASSES} backdrop-blur-sm"
+            f" {GLASS_SHADOW_CLASSES}>"
             f'<span class="text-xs uppercase tracking-wider {AMBER_LABEL_CLASSES}">'
             "No report history</span>"
             f'<span class="text-xs font-mono {AMBER_TEXT_CLASSES} break-all">'
@@ -859,7 +889,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         f'<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 {GLASS_PANEL_CLASSES}">'
         '<div class="flex items-center justify-between gap-3 mb-2 pb-2 '
         f'border-b {GLASS_RULE_CLASSES}">'
-        f'<span class="text-xs uppercase tracking-wider {TEXT_LABEL_CLASSES}">'
+        f'<span class="text-xs uppercase tracking-wider {TEXT_EYEBROW_CLASSES}">'
         "Stored reports</span>"
         f'<span class="text-xs {TEXT_BODY_CLASSES}">{int(payload["total"])} stored '
         f"&middot; {degraded_note} &middot; "
@@ -1006,35 +1036,35 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
                 <span class="px-3 py-1 text-xs font-semibold rounded-full border {sev_class}">
                     {severity}
                 </span>
-                <h3 class="text-base font-semibold {TEXT_TITLE_CLASSES}">{title}</h3>
+                <h3 class="text-base {TEXT_TITLE_CLASSES}">{title}</h3>
             </div>
             <span class="text-xs font-mono {TEXT_META_CLASSES}">{incident_id}</span>
         </div>
 
-        <p class="text-sm {TEXT_BODY_CLASSES}">{summary}</p>
+        <p class="text-sm leading-relaxed {TEXT_BODY_CLASSES}">{summary}</p>
         {degraded_note}
         {provenance_note}
 
         <div class="grid grid-cols-2 gap-4 text-xs py-2 border-y {GLASS_RULE_CLASSES}">
             <div>
-                <span class="{TEXT_LABEL_CLASSES} block mb-1">Affected Services:</span>
+                <span class="{TEXT_EYEBROW_CLASSES} block mb-1">Affected Services:</span>
                 <div>{services_badges}</div>
             </div>
             <div>
-                <span class="{TEXT_LABEL_CLASSES} block mb-1">Status:</span>
+                <span class="{TEXT_EYEBROW_CLASSES} block mb-1">Status:</span>
                 <div>{escalation_badge}</div>
             </div>
         </div>
 
         <div class="space-y-2">
-            <h4 class="text-xs font-semibold {TEXT_LABEL_CLASSES} uppercase tracking-wider">Detected Anomalies:</h4>
+            <h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Detected Anomalies:</h4>
             <div class="space-y-2">
                 {anomalies_html}
             </div>
         </div>
 
         <div class="space-y-1 pt-2 border-t {GLASS_RULE_CLASSES}">
-            <h4 class="text-xs font-semibold {TEXT_LABEL_CLASSES} uppercase tracking-wider">Recommended Actions:</h4>
+            <h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Recommended Actions:</h4>
             <ul class="text-xs {TEXT_BODY_CLASSES} list-disc list-inside space-y-1">
                 {actions_html}
             </ul>

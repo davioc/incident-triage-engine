@@ -4,20 +4,40 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SRE Incident Triage Dashboard</title>
+    <!-- Type faces. Plus Jakarta Sans carries the headers, Inter the UI text and JetBrains
+         Mono the metrics, IDs and log pane. `display=swap` keeps the page readable while a
+         face loads, and the stacks below are what renders when there is no network. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <!-- HTMX CDN -->
     <script src="https://unpkg.com/htmx.org@1.9.10"></script>
     <!-- HTMX JSON Enc extension to post form data as JSON -->
     <script src="https://unpkg.com/htmx.org@1.9.10/dist/ext/json-enc.js"></script>
-    <!-- Tailwind v4 reads configuration from CSS rather than a JS config object, so the
-         dark variant is repointed to a `.dark` class on <html>. That makes the header
-         toggle the authority: the script at the bottom of the page applies the system
-         preference only until a choice is made. -->
+    <!-- Tailwind v4 reads configuration from CSS rather than a JS config object. Two
+         things are configured here: the dark variant is repointed to a `.dark` class on
+         <html>, which makes the header toggle the authority (the script at the bottom
+         applies the system preference only until a choice is made), and the three faces
+         above become the `font-sans`, `font-heading` and `font-mono` utilities. -->
     <style type="text/tailwindcss">
         @custom-variant dark (&:where(.dark, .dark *));
+
+        @theme {
+            --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+            --font-heading: "Plus Jakarta Sans", "Inter", ui-sans-serif, sans-serif;
+            --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+        }
     </style>
     <style>
+        /* Subpixel antialiasing softens small light text on a dark glass fill; smoothing
+           it out is what makes the quiet slate copy readable. */
+        body {
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
         /* HTMX only adds .htmx-request while a request is in flight. */
         .htmx-indicator { opacity: 0; transition: opacity 200ms ease-in-out; }
         .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
@@ -26,14 +46,13 @@
            reverted: the page is the plain canvas again, and glass reads as fill plus
            border rather than a blurred surface. */
 
-        /* Choice chips: the burst-size picker is compact, so the active chip carries a
-           saturated fill and a checkmark while the others stay outlined. The state is
-           `aria-pressed`, which is what the loader sets, so the markup holds one chip
-           definition instead of a swapped set of classes. Unpressed chips are a
-           translucent fill over the column rather than a flat slate block, and the
-           pressed one gets a top highlight and a soft indigo drop so it reads as the
-           focal point instead of a sticker. The indigo fill holds in both themes: white
-           text on indigo-600 reads on a light column as well as a dark one. */
+        /* Choice chips: the burst-size picker is compact, so the active chip carries the
+           same saturated fill as *Analyze & Triage Payload* while the others carry a
+           lighter tint of that same indigo. The state is `aria-pressed`, which is what the
+           loader sets, so the markup holds one chip definition instead of a swapped set of
+           classes. The pressed chip gets the button's top highlight and indigo drop so it
+           reads as the focal point rather than a sticker; white on indigo-600 holds in
+           both themes. */
         .choice-chip[aria-pressed="true"] {
             background-color: rgb(79 70 229);       /* indigo-600 */
             border-color: rgb(99 102 241);          /* indigo-500 */
@@ -46,17 +65,19 @@
 </head>
 <body class="h-full flex flex-col font-sans antialiased" hx-ext="json-enc">
 
-    <!-- Top Navigation -->
-    <header id="header-nav" class="border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur px-6 py-4 flex items-center justify-between">
+    <!-- Top Navigation. Header, input column and output column are one material: the same
+         fill, saturate, sheen, edge and shadow spelled in `GLASS_PANEL_CLASSES`, so the
+         three surfaces agree in dark as well as in light. -->
+    <header id="header-nav" class="bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] px-6 py-4 flex items-center justify-between">
         <div class="flex items-center space-x-3">
             <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-            <h1 class="text-xl font-bold tracking-wide text-slate-900 dark:text-white">Incident Triage Engine</h1>
+            <h1 class="text-xl bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Incident Triage Engine</h1>
         </div>
         <div class="flex items-center space-x-4 text-xs text-slate-500 dark:text-slate-400">
-            <span>Target: <code class="text-indigo-600 dark:text-indigo-300">/api/v1/triage</code></span>
+            <span>Target: <code class="text-indigo-600 dark:text-indigo-300 font-mono">/api/v1/triage</code></span>
             <span class="inline-block w-px h-4 bg-slate-200 dark:bg-slate-800"></span>
             <!-- Version comes from src/config.py Settings.VERSION -->
-            <span class="bg-slate-900/5 text-slate-700 px-2 py-1 rounded border border-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:border-white/15">v{{VERSION}}</span>
+            <span class="bg-slate-900/5 text-slate-700 px-2 py-1 rounded border border-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:border-white/15 font-mono">v{{VERSION}}</span>
             <!-- Theme control. Light and dark are a choice rather than a fixed surface, so
                  the control names the theme in use; the choice is kept in localStorage and
                  the system preference applies only until one is made. -->
@@ -75,18 +96,20 @@
         </div>
     </header>
 
-    <!-- Main Dashboard Grid -->
-    <main id="dashboard-grid" class="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden">
+    <!-- Main Dashboard Grid. The grid scrolls rather than clips: below the `lg` breakpoint
+         the two columns stack into one column taller than the viewport, and with
+         `overflow-hidden` the report's first and last lines fell outside the page. -->
+    <main id="dashboard-grid" class="flex-1 min-h-0 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-y-auto">
 
-        <!-- Left Column: Log Input Controls (5 cols). Solid rather than blurred: the
-             column is where a reader types, so it keeps an opaque fill while the controls
-             inside it sit translucent with a hairline border and stay legible. -->
-        <section id="ingestion-column" class="lg:col-span-5 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-lg dark:shadow-2xl">
+        <!-- Left Column: Log Input Controls (5 cols). Glass, like the rest of the page;
+             the field inside it stays opaque, because a place to type must not be
+             softened by whatever sits behind it. -->
+        <section id="ingestion-column" class="lg:col-span-5 flex flex-col bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] rounded-xl p-5">
+            <h2 class="text-base bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight mb-2">Raw Telemetry Ingestion</h2>
             <!-- Burst picker: one info line above the chips, so a first-time reader knows
                  what the sizes are before pressing one. The chips replace the old
                  "+ Load Sample Error Burst" button, which said what to load but not how
                  much or whether it changed. -->
-            <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-2">Raw Telemetry Ingestion</h2>
             <div id="sample-burst" class="mb-4">
                 <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono mb-1">
                     Randomized cloud incident logs &middot; pick a size to fill the pane below
@@ -95,7 +118,7 @@
                      role="group" aria-label="Sample burst size">
                     <button type="button" data-size="small" aria-pressed="false"
                             onclick="loadSampleLogs('small')"
-                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-slate-900/10 bg-slate-900/5 text-slate-700 transition-colors hover:bg-slate-900/10 hover:text-slate-900 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15 dark:hover:text-white">
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
                         <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
                         </svg>
@@ -103,7 +126,7 @@
                     </button>
                     <button type="button" data-size="medium" aria-pressed="false"
                             onclick="loadSampleLogs('medium')"
-                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-slate-900/10 bg-slate-900/5 text-slate-700 transition-colors hover:bg-slate-900/10 hover:text-slate-900 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15 dark:hover:text-white">
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
                         <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
                         </svg>
@@ -111,7 +134,7 @@
                     </button>
                     <button type="button" data-size="large" aria-pressed="false"
                             onclick="loadSampleLogs('large')"
-                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-slate-900/10 bg-slate-900/5 text-slate-700 transition-colors hover:bg-slate-900/10 hover:text-slate-900 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15 dark:hover:text-white">
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
                         <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
                         </svg>
@@ -137,14 +160,17 @@
                               required
                               minlength="10"
                               placeholder="Place unstructured log lines here..."
-                              class="w-full flex-1 min-h-[350px] p-4 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-none leading-relaxed transition-colors"></textarea>
+                              class="w-full flex-1 min-h-[240px] lg:min-h-[350px] p-4 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-none leading-relaxed transition-colors"></textarea>
                 </div>              
             
-                <!-- Action row: the backend control, the submit button and the reset. -->
+                <!-- Action row: the backend control, the submit button and the reset. All
+                     three are pinned to one height so a wrapped backend label does not
+                     stretch *Serving* past the buttons beside it. -->
                 <div id="action-row" class="flex items-center space-x-3 pt-2">
-                    <!-- Serving menu: rendered by /api/v1/mode so the markup lives in one place.
-                         hx-target="this" is required: HTMX inherits hx-target from the enclosing
-                         form, which would swap the menu fragment into #triage-results. -->
+                    <!-- Serving menu: rendered by /api/v1/mode so the markup lives in one
+                         place. hx-target="this" is required: HTMX inherits hx-target from
+                         the enclosing form, which would swap the menu fragment into
+                         #triage-results. -->
                     <div id="mode-control" class="shrink-0"
                          hx-get="/api/v1/mode"
                          hx-trigger="load"
@@ -154,13 +180,13 @@
                         CTA_CLASSES in src/api/routes.py: a translucent button beside
                         translucent panels would leave nothing to press. -->
                     <button type="submit"
-                            class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center space-x-2 shadow-lg shadow-indigo-500/25 inset-shadow-xs inset-shadow-white/30">
+                            class="flex-1 h-11 px-4 py-2.5 text-sm rounded-lg flex items-center justify-center space-x-2 bg-indigo-600 hover:bg-indigo-500 text-white font-heading font-semibold transition-colors shadow-lg shadow-indigo-500/25 inset-shadow-xs inset-shadow-white/30">
                         <span>Analyze &amp; Triage Payload</span>
                     </button>
                     <button type="button"
                             onclick="document.getElementById('raw_logs').value=''"
-                            class="px-4 py-2.5 bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-900 dark:text-white rounded-lg text-sm transition-colors">
-                    Clear
+                            class="h-11 px-4 py-2.5 text-sm rounded-lg flex items-center justify-center bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-900 dark:text-white transition-colors">
+                        Clear
                     </button>
                 </div>
             </form>
@@ -168,14 +194,18 @@
 
         <!-- Right Column: Incident Analysis Dashboard (7 Cols). The classes mirror
              GLASS_PANEL_CLASSES in src/api/routes.py, which renders the report card and
-             the notice inside this column. Glass is two tokens, spelled the same in both
-             places: fill `bg-white/60` in light and `bg-white/10` in dark, border
-             `border-slate-900/10` in light and `border-white/15` in dark. The left column
-             controls sit translucent on an opaque column rather than behind a blur, so
-             nothing a reader types or presses is softened. -->
-        <section id="analysis-column" class="lg:col-span-7 bg-white/60 dark:bg-white/10 backdrop-blur-sm border border-slate-900/10 dark:border-white/15 rounded-xl p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_12px_32px_-12px_rgba(15,23,42,0.22)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-12px_rgba(2,6,23,0.75)] flex flex-col overflow-y-auto">
-            <div class="flex items-center justify-between border-b border-slate-900/10 dark:border-white/15 pb-4 mb-4">
-                <h2 class="text-sm font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Triage Analysis & Metrics</h2>
+             the notice inside this column. Glass is spelled the same in both places: fill
+             `bg-white/25` in light and `bg-white/10` in dark, edge `border-white/80` in
+             light and `border-white/15` in dark, plus the saturate, sheen and shadow. The
+             height and internal scroll apply only at `lg`, where the two columns sit
+             side by side; below that the column grows with its content and the page
+             scrolls. -->
+        <section id="analysis-column" class="lg:col-span-7 lg:h-full lg:overflow-y-auto bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] rounded-xl p-5 flex flex-col min-h-0">
+            <!-- No rule under this header: the notice and the report area below it already
+                 have their own surfaces, so the hairline separated nothing and read as a
+                 line drawn across the panel. -->
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Triage Analysis &amp; Metrics</h2>
 
                 <!-- HTMX Loading Indicator -->
                 <div id="loading-spinner" class="htmx-indicator flex items-center space-x-2 text-indigo-600 dark:text-indigo-300 text-xs">
@@ -199,18 +229,28 @@
             <!-- Dynamic Results Target Area. The empty state is canvas, not a bordered
                  slot: the dashed outline looked like a field waiting to be filled, so the
                  border is gone and the only colour on this surface is the orb behind the
-                 icon. Elements inside keep their own classes. -->
-            <div id="triage-results" class="flex-1 flex flex-col justify-center items-center text-center p-8 rounded-lg bg-slate-50 dark:bg-slate-950 relative overflow-hidden">
+                 icon. The content is pushed to the middle by the wrapper's own margins
+                 rather than by centring inside a clipped box, so a long report scrolls
+                 instead of losing its first and last lines. -->
+            <div id="triage-results" class="flex-1 min-h-0 flex flex-col overflow-y-auto text-center p-8 rounded-lg bg-slate-50 dark:bg-slate-950 relative">
                 <!-- The orb paints over the canvas and under the empty-state content, so
                      the icon stays legible; only this wrapper is positioned, and the
                      elements inside keep their own classes. -->
                 <span id="canvas-orb" class="absolute z-0 top-4 left-1/2 -translate-x-1/2 w-44 h-44 rounded-full blur-2xl bg-indigo-400/30 dark:bg-indigo-600/30 pointer-events-none"></span>
-                <div class="relative z-10 flex flex-col items-center">
+                <div class="relative z-10 my-auto flex flex-col items-center">
                     <svg class="w-12 h-12 text-slate-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
                     </svg>
-                    <p class="text-slate-500 dark:text-slate-400 text-sm font-medium">No Triage Report Generated</p>
-                    <p class="text-slate-600 dark:text-slate-400 text-sm mt-1 max-w-sm">Paste raw telemetry logs into the left pane and submit to run the ingestion pipeline.</p>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Awaiting Telemetry</p>
+                    <h2 class="mt-1 text-lg bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Nothing analysed yet</h2>
+                    <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-300 mt-2 max-w-sm">
+                        The pipeline reads each log line, grades severity, names the root
+                        cause and lists the actions to take next. Paste lines in the left
+                        pane, or press a size above to fill it with a sample burst.
+                    </p>
+                    <p class="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-2">
+                        POST /api/v1/triage &middot; severity, affected services, recommended actions
+                    </p>
                 </div>
             </div>
         </section>
@@ -336,7 +376,7 @@
             document.getElementById('triage-results').innerHTML =
                 '<div class="p-4 rounded-lg border border-rose-300 bg-rose-50 text-sm text-rose-700'
                 + ' dark:border-rose-700/50 dark:bg-rose-900/30 dark:text-rose-200">'
-                + '<span class="font-semibold uppercase text-xs tracking-wider">Request failed (' + xhr.status + ')</span>'
+                + '<span class="font-heading font-semibold uppercase text-xs tracking-wider">Request failed (' + xhr.status + ')</span>'
                 + '<p class="mt-2 font-mono text-xs break-all">' + detail + '</p></div>';
         }
 
