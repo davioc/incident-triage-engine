@@ -40,20 +40,41 @@ def test_dashboard_wires_the_stored_report_notice():
     assert "storage-refresh" in html
 
 
-def test_dashboard_sample_logs_all_parse():
-    """The sample burst is the project's own example, so pressing the button must load
-    lines the parser accepts. parse_log_line anchors at the start of the line and
-    process_raw_logs strips only the whole string, so indented lines silently count as
-    unparseable — which is what this guards against."""
+def test_dashboard_offers_the_sizes_the_endpoint_serves():
+    """The chips name sizes the endpoint accepts, and the loader fetches from it rather
+    than carrying its own lines. A chip asking for a size the endpoint rejects would leave
+    the pane empty and read like a broken demo."""
     html = client.get("/").text
-    block = html.split("function loadSampleLogs")[1]
-    block = block.split("getElementById('raw_logs')")[0]
-    lines = re.findall(r"'(\d{4}-\d{2}-\d{2}[^']*)'", block)
+    chips = re.findall(r'data-size="([a-z]+)"', html)
+    assert sorted(chips) == ["large", "medium", "small"]
+    assert "/api/v1/sample_logs" in html
 
-    assert len(lines) == 5
-    entries = [parse_log_line(line) for line in lines]
-    unparseable = [line for line, entry in zip(lines, entries) if entry is None]
-    assert not unparseable, f"sample lines the parser rejects: {unparseable}"
 
-    # Four of the five carry a 4xx/5xx status, which is what the engine filters on.
-    assert sum(1 for entry in entries if entry["status"] >= 400) == 4
+def test_dashboard_explains_the_chips_above_them():
+    """A reader has to know what the sizes load before pressing one, so the info line sits
+    above the chips and names randomized cloud incident logs rather than describing the
+    generator."""
+    html = client.get("/").text
+    info = "Randomized cloud incident logs"
+    assert info in html
+    assert html.index(info) < html.index('data-size="small"')
+
+
+def test_dashboard_marks_the_pressed_chip_and_clears_the_pane():
+    """The picker shows which size produced the text on screen, and picking a size again
+    replaces the previous burst instead of leaving it in the pane."""
+    loader = client.get("/").text.split("function loadSampleLogs")[1]
+    assert "aria-pressed" in loader
+    assert "pane.value = ''" in loader
+
+
+def test_dashboard_sample_burst_parses():
+    """What the chips load must survive the parser. parse_log_line anchors at the start
+    of the line and process_raw_logs strips only the whole string, so indented lines
+    silently count as unparseable — which is what issue #16 hid."""
+    for size in ("small", "medium", "large"):
+        response = client.get(f"/api/v1/sample_logs?size={size}")
+        assert response.status_code == 200
+        lines = response.text.splitlines()
+        unparseable = [line for line in lines if parse_log_line(line) is None]
+        assert not unparseable, f"{size} lines the parser rejects: {unparseable[:3]}"

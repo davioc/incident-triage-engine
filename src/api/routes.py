@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Union
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -30,6 +30,7 @@ from src.db import (
 )
 from src.engine import IncidentTriageEngine
 from src.llm_client import StructuredLogAnalyzer
+from src.sample_logs import SIZES, sample_text
 from src.schema import IncidentReport, SeverityLevel
 
 logger = logging.getLogger("incident-triage-engine.api")
@@ -355,6 +356,36 @@ async def health_check(request: Request) -> Dict[str, Any]:
             "address": request.headers.get("host", ""),
         },
     }
+
+
+@router.get(
+    "/api/v1/sample_logs",
+    status_code=status.HTTP_200_OK,
+    response_model=None,
+)
+async def sample_logs(
+    size: str = Query("small", description="small, medium or large")
+) -> Union[PlainTextResponse, JSONResponse]:
+    """
+    Serve a sample log burst for the dashboard as plain text.
+
+    The lines come from `src/sample_logs.py`, which writes them in the shapes
+    `parse_log_line` accepts, so pressing a size never reports its own input as
+    unparseable. Each request draws a fresh burst, which is what makes re-pressing a size
+    useful: the pane refills with a different incident rather than the same text. Plain
+    text is deliberate: the dashboard drops the body straight into the textarea, and the
+    request is not a triage, so nothing is stored or analyzed. An unknown size answers 400
+    naming the accepted sizes rather than returning an empty burst, which would look like
+    the sample had nothing in it.
+    """
+    try:
+        return PlainTextResponse(sample_text(size))
+    except ValueError as error:
+        logger.warning("Rejected sample request: %s", error)
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error": str(error), "sizes": sorted(SIZES)},
+        )
 
 
 @router.post(
