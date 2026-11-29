@@ -66,15 +66,49 @@ def test_dashboard_sample_logs_all_parse():
 
 
 def test_dashboard_glass_covers_the_output_surfaces():
-    """The output column is glass in both themes and the input column stays solid. The two
-    halves differ on purpose: controls behind a blur are harder to read than the report
-    they feed."""
+    """The output column is glass in both themes. The input column keeps an opaque fill
+    because that is where a reader types, but the controls inside it are translucent."""
     html = client.get("/").text
     assert "bg-white/60 dark:bg-white/10" in html
     assert "border border-slate-900/10 dark:border-white/15" in html
     assert "backdrop-blur-sm" in html
     assert "bg-black/20" not in html
     assert "flex flex-col bg-white dark:bg-slate-900" in html
+
+
+def test_dashboard_controls_read_on_glass():
+    """A translucent panel makes every control beside it look equally pressable, so the
+    primary action is the only saturated fill, secondaries carry a hairline border, and
+    the input sinks instead of lifting."""
+    html = client.get("/").text
+    assert "bg-indigo-600 hover:bg-indigo-500" in html
+    assert "shadow-lg shadow-indigo-500/25" in html
+    assert "bg-slate-900/5 hover:bg-slate-900/10" in html
+    assert "dark:bg-white/10 dark:hover:bg-white/15" in html
+    assert "bg-white/80 dark:bg-slate-950/60" in html
+    assert "focus:border-indigo-500" in html
+    assert "focus:ring-2 focus:ring-indigo-500/20" in html
+
+
+def test_dashboard_accent_is_one_hue():
+    """Sky was the accent before glass and indigo is now, so the CTA, the links and the
+    orb are the same colour rather than two competing ones. Severity chips keep their own
+    classes, so a label's meaning never changes with the surface it sits on."""
+    html = client.get("/").text
+    assert "text-indigo-600 dark:text-indigo-300" in html
+    assert "bg-sky-600" not in html
+    assert "focus:ring-sky-500" not in html
+
+
+def test_rendered_pills_are_translucent_tints():
+    """Badges and status pills are a tint over the panel they sit on, not an opaque
+    sticker that covers it, spelled for both themes."""
+    fragment = render_triage_html(
+        {"title": "Pool exhaustion", "affected_services": ["gateway"]}
+    )
+    assert "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300" in fragment
+    assert "bg-rose-500/15 text-rose-700 dark:text-rose-300" in fragment
+    assert "bg-slate-200 text-slate-700" not in fragment
 
 
 def test_dashboard_background_is_the_plain_canvas():

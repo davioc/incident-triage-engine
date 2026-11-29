@@ -132,11 +132,34 @@ single material. It is two tokens, spelled the same in `GLASS_PANEL_CLASSES`
   (`GLASS_RULE_CLASSES`) and a row uses `GLASS_ROW_CLASSES`.
 - The shadow carries a top highlight and a soft drop in both themes.
 
-Input controls keep the solid slate from the baseline: a textarea, a button and a menu
-behind a blur are harder to read than the report they feed. Severity chips keep their
-classes untouched under any surface treatment, so a label's meaning does not change with
-the surface it sits on; the amber notice keeps its own tinted fill and border rather than
-inheriting the neutral glass ones. Text on a glass fill is themed
+Controls sit on the glass rather than beside it, spelled as tokens in
+`src/api/routes.py` and identically in `src/web/index.html`:
+
+- Primary action: `CTA_CLASSES` — `bg-indigo-600` with `hover:bg-indigo-500`, white text,
+  `shadow-lg shadow-indigo-500/25` and an inset top highlight. A saturated fill is what
+  leaves a focal point on translucent surfaces; a translucent button beside them would
+  give nothing to press.
+- Ghost: `GHOST_CLASSES` — `bg-slate-900/5` and `dark:bg-white/10` with the hairline
+  border and a hover shift, for *Clear*, the Serving control, the theme control and the
+  sample button.
+- Input: `INPUT_CLASSES` — `bg-white/80` and `dark:bg-slate-950/60` with a hairline
+  border, then `focus:border-indigo-500` and `focus:ring-2 focus:ring-indigo-500/20`.
+  Sinking the field darker in dark mode reads as recessed depth, so it looks like
+  something to type into rather than a panel to read. The textarea sits on the opaque
+  left column, not behind a blur.
+- Badge or pill: `BADGE_CLASSES` — a translucent indigo tint (`bg-indigo-500/15`,
+  `border-indigo-500/25`) instead of an opaque sticker, so it ties to the background orb
+  without covering the panel behind it. `NEUTRAL_PILL_CLASSES` and `ESCALATION_CLASSES`
+  follow the same shape in slate and rose.
+
+Indigo replaced sky as the accent — links (`LINK_CLASSES`), the loading spinner, the
+Serving label and the target code in the header — so controls, links and the orb are one
+hue rather than two competing ones.
+
+Severity chips keep their classes untouched under any surface treatment, so a label's
+meaning does not change with the surface it sits on; the amber notice keeps its own
+translucent tint (`AMBER_NOTE_CLASSES`) rather than inheriting the neutral glass ones.
+Text on a glass fill is themed
 (`TEXT_TITLE_CLASSES`, `TEXT_BODY_CLASSES`, `TEXT_LABEL_CLASSES`, `TEXT_META_CLASSES`)
 because the light fill is near-white and the dark theme's body text would not read on it.
 

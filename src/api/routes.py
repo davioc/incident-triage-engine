@@ -619,10 +619,10 @@ def render_mode_html(state: Dict[str, Any]) -> str:
         )
         if opt["mode"] == current:
             rows.append(
-                f'<div class="{row_class} bg-sky-100 text-sky-700'
-                f' dark:bg-slate-800/70 dark:text-sky-300">'
-                '<span class="w-2 h-2 rounded-full bg-sky-500'
-                ' dark:bg-sky-400 mr-2 shrink-0"></span>'
+                f'<div class="{row_class} bg-indigo-500/15 text-indigo-700'
+                f' dark:text-indigo-300">'
+                '<span class="w-2 h-2 rounded-full bg-indigo-500'
+                ' dark:bg-indigo-400 mr-2 shrink-0"></span>'
                 f'{_esc(opt["label"])}{hint}</div>'
             )
         else:
@@ -632,9 +632,9 @@ def render_mode_html(state: Dict[str, Any]) -> str:
             rows.append(
                 f'<button type="button" hx-post="/api/v1/mode{query}" '
                 f'hx-target="#mode-control" hx-swap="outerHTML" '
-                f'class="{row_class} text-slate-600 hover:bg-slate-100'
-                f" hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                f' dark:hover:text-slate-100">'
+                f'class="{row_class} text-slate-700 hover:bg-slate-900/5'
+                f" hover:text-slate-900 dark:text-slate-200 dark:hover:bg-white/10"
+                f' dark:hover:text-white">'
                 f'{_esc(opt["label"])}{hint}</button>'
             )
 
@@ -652,20 +652,23 @@ def render_mode_html(state: Dict[str, Any]) -> str:
     return f"""
     <div id="mode-control" class="relative shrink-0">
         <button type="button" onclick="toggleModeMenu()" aria-haspopup="true"
-            class="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-sm transition-colors whitespace-nowrap flex items-center space-x-2 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300">
+            class="px-4 py-2.5 rounded-lg text-sm transition-colors whitespace-nowrap
+            flex items-center space-x-2 {GHOST_CLASSES}">
             <span>Serving</span>
-            <span class="text-sky-600 dark:text-sky-400 font-semibold">{_esc(mode_label(state))}</span>
+            <span class="text-indigo-600 dark:text-indigo-300 font-semibold">{_esc(mode_label(state))}</span>
             <svg class="w-3 h-3 {TEXT_META_CLASSES}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path>
             </svg>
         </button>
-        <div id="mode-menu" class="hidden absolute bottom-full left-0 mb-2 w-60 bg-white border border-slate-200 rounded-lg shadow-xl p-2 space-y-1 z-20 dark:bg-slate-900 dark:border-slate-700">
+        <div id="mode-menu" class="hidden absolute bottom-full left-0 mb-2 w-60
+            bg-white/90 dark:bg-slate-950/80 backdrop-blur border border-slate-900/10
+            dark:border-white/15 rounded-lg shadow-xl p-2 space-y-1 z-20">
             <p class="text-[10px] uppercase tracking-wider {TEXT_META_CLASSES} px-2">Analysis backend</p>
             {''.join(rows)}
             {warning}
             <!-- Where requests go, in the same 10px mono footnote as the info lines on
                  the dashboard: quiet detail a reader can find without hunting for it. -->
-            <p class="text-[10px] {TEXT_META_CLASSES} font-mono px-2 pt-1 border-t border-slate-200 dark:border-slate-800">{_esc(detail)}</p>
+            <p class="text-[10px] {TEXT_META_CLASSES} font-mono px-2 pt-1 border-t {GLASS_RULE_CLASSES}">{_esc(detail)}</p>
         </div>
     </div>
     """
@@ -683,9 +686,8 @@ SEVERITY_CHIP_CLASSES = {
 # the dashboard's output column are the same treatment, so that column reads as one
 # material. Two tokens carry it, spelled the same here and in ``src/web/index.html``:
 # a fill of ``bg-white/60`` in light and ``bg-white/10`` in dark, and a border of
-# ``border-slate-900/10`` in light and ``border-white/15`` in dark. Input controls stay
-# solid, since a textarea or a menu behind a blur is harder to read than the report it
-# feeds. Severity chips keep their classes untouched under any surface treatment.
+# ``border-slate-900/10`` in light and ``border-white/15`` in dark. Severity chips keep
+# their classes untouched under any surface treatment.
 GLASS_FILL_CLASSES = "bg-white/60 dark:bg-white/10"
 GLASS_BORDER_CLASSES = "border border-slate-900/10 dark:border-white/15"
 # A hairline inside a glass panel is the border token without the border width.
@@ -704,6 +706,25 @@ GLASS_PANEL_CLASSES = (
     f" {GLASS_BORDER_CLASSES} {GLASS_SHADOW_CLASSES}"
 )
 
+# Controls sit on the glass rather than beside it. The primary action stays a saturated
+# fill, because a translucent button next to translucent panels leaves nothing to press;
+# everything secondary is a ghost with the hairline border, and an input sinks rather
+# than lifts so it reads as something to type into. These spellings are shared with
+# ``src/web/index.html``, the same way the glass tokens are.
+CTA_CLASSES = (
+    "bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-500/25"
+    " inset-shadow-xs inset-shadow-white/30"
+)
+GHOST_CLASSES = (
+    "bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15"
+    " border border-slate-900/10 dark:border-white/15"
+    " text-slate-900 dark:text-white"
+)
+INPUT_CLASSES = (
+    "bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15"
+    " focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+)
+
 # Text on a glass fill changes with the theme: the light fill is a near-white panel, so
 # the slate-100 body text of the dark theme would be unreadable on it.
 TEXT_TITLE_CLASSES = "text-slate-800 dark:text-slate-100"
@@ -711,17 +732,29 @@ TEXT_BODY_CLASSES = "text-slate-700 dark:text-slate-200"
 TEXT_LABEL_CLASSES = "text-slate-600 dark:text-slate-300"
 TEXT_META_CLASSES = "text-slate-500 dark:text-slate-400"
 LINK_CLASSES = (
-    "text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+    "text-indigo-600 hover:text-indigo-700 dark:text-indigo-300"
+    " dark:hover:text-indigo-200"
 )
-BADGE_CLASSES = "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300"
+# A pill is a translucent tint over whatever surface it sits on, not an opaque sticker,
+# so it ties to the indigo accents without covering the panel behind it.
+BADGE_CLASSES = (
+    "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+    " border border-indigo-500/25"
+)
+NEUTRAL_PILL_CLASSES = (
+    "bg-slate-900/5 text-slate-700 dark:bg-white/10 dark:text-slate-200"
+    " border border-slate-900/10 dark:border-white/15"
+)
+ESCALATION_CLASSES = (
+    "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25"
+)
 
 # The amber notice is a tinted panel, so it keeps its own fill and border rather than
-# inheriting the neutral glass ones, and its text darkens in light mode the same way.
-AMBER_NOTE_CLASSES = (
-    "bg-amber-100 border-amber-300 dark:bg-amber-900/20 dark:border-amber-700/40"
-)
+# inheriting the neutral glass ones; the same tint works in both themes and its text
+# darkens in light mode the way the rest of the surface does.
+AMBER_NOTE_CLASSES = "bg-amber-500/15 border-amber-500/25"
 AMBER_LABEL_CLASSES = "text-amber-700 dark:text-amber-200"
-AMBER_TEXT_CLASSES = "text-amber-600 dark:text-amber-300"
+AMBER_TEXT_CLASSES = "text-amber-700 dark:text-amber-200"
 AMBER_FLAG_CLASSES = "text-amber-600 dark:text-amber-400"
 
 
@@ -885,12 +918,11 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
     )
 
     escalation_badge = (
-        '<span class="px-2 py-0.5 text-xs font-medium rounded bg-rose-100 '
-        "text-rose-700 border border-rose-300 dark:bg-rose-900/50 "
-        'dark:text-rose-300 dark:border-rose-700/50">Escalation Required</span>'
+        f'<span class="px-2 py-0.5 text-xs font-medium rounded {ESCALATION_CLASSES}">'
+        "Escalation Required</span>"
         if requires_escalation
-        else f'<span class="px-2 py-0.5 text-xs font-medium rounded {BADGE_CLASSES}">'
-        "Standard Handling</span>"
+        else f'<span class="px-2 py-0.5 text-xs font-medium rounded '
+        f'{NEUTRAL_PILL_CLASSES}">Standard Handling</span>'
     )
 
     degraded_note = ""
