@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from src.api.routes import (
     AMBER_FLAG_CLASSES,
     CONTROL_SIZE_CLASSES,
+    CTA_CLASSES,
     GLASS_PANEL_CLASSES,
     GLASS_RULE_CLASSES,
     TEXT_EYEBROW_CLASSES,
@@ -36,6 +37,13 @@ def _line_containing(html: str, marker: str) -> str:
     """The markup line that carries an id, so a check can say which surface got which
     treatment rather than that the string appears somewhere on the page."""
     return next(line for line in html.splitlines() if marker in line)
+
+
+def _tag_containing(html: str, marker: str) -> str:
+    """The opening tag that carries an id, spanning the lines it is written on. Long
+    class lists wrap, so a line-only check would miss a class the tag still applies."""
+    start = html.index(marker)
+    return html[start : html.index(">", start) + 1]
 
 
 def test_dashboard_renders_with_badge_version():
@@ -319,3 +327,75 @@ def test_degraded_note_reads_in_both_themes():
         {"title": "Heuristic run", "metadata": {"degraded": "provider timeout"}}
     )
     assert AMBER_FLAG_CLASSES in fragment
+
+
+def test_scroll_surfaces_carry_the_glass_scrollbar_utility():
+    """Scrollbars are drawn by the browser, and its default is a grey channel beside a
+    translucent fill, a hairline and an indigo chip. Every surface that scrolls names
+    `.glass-scroll`, so the scrollbar is the panel's material rather than a fourth one.
+    """
+    html = client.get("/").text
+    for scrollable in (
+        'id="dashboard-grid"',
+        'id="raw_logs"',
+        'id="analysis-column"',
+        'id="triage-results"',
+    ):
+        assert "glass-scroll" in _tag_containing(html, scrollable)
+
+
+def test_scrollbar_utility_is_defined_once_for_both_themes():
+    """One definition rather than per-element one-offs, and both themes spelled in both
+    dialects: Firefox reads `scrollbar-color` alone, Chrome, Edge and Safari read the
+    pseudo-elements.
+    """
+    html = client.get("/").text
+    assert html.count(".glass-scroll::-webkit-scrollbar-thumb {") == 2
+    assert "scrollbar-color: rgba(79, 70, 229, 0.55) transparent;" in html
+    assert "scrollbar-color: rgba(165, 180, 254, 0.35) transparent;" in html
+    assert "scrollbar-gutter: stable" in html
+    assert "margin-block: 8px" in html
+
+
+def test_scrollbar_thumb_shares_the_action_button_hue():
+    """The thumb takes the hue of *Analyze & Triage Payload*, so the page has one control
+    colour across the button, the links, the orb and the scrollbars. It is a tint of that
+    hue rather than the button's solid fill: a scrollbar appears while a pane is hovered,
+    and a second solid indigo pill would compete with the page's one action. Arrow buttons
+    are declared off rather than left out, so Chrome never draws its own.
+    """
+    html = client.get("/").text
+    assert "bg-indigo-600" in CTA_CLASSES
+    assert "background-color: rgba(79, 70, 229, 0.55);" in html
+    assert "background-color: rgba(99, 102, 241, 0.85);" in html
+    assert "background-color: rgba(165, 180, 254, 0.35);" in html
+    assert "background-color: rgba(129, 140, 248, 0.70);" in html
+    assert ".glass-scroll::-webkit-scrollbar-button { display: none; }" in html
+
+
+def test_standard_scrollbar_properties_are_firefox_only():
+    """A browser ignores the `::-webkit-scrollbar` family wherever `scrollbar-color` is not
+    `auto`, and Chrome, Edge and Safari support that property too. Declaring both without a
+    guard leaves Chrome its grey square thumb, so the standard pair sits inside a
+    Firefox-only block and the pseudo-elements stay outside it.
+    """
+    html = client.get("/").text
+    guard = html.index("@supports (-moz-appearance: none)")
+    webkit = html.index(".glass-scroll::-webkit-scrollbar {")
+    assert guard < webkit
+    block = html[guard:webkit]
+    assert "scrollbar-width: thin" in block
+    assert "scrollbar-color: rgba(79, 70, 229, 0.55) transparent;" in block
+    assert "scrollbar-color: rgba(165, 180, 254, 0.35) transparent;" in block
+    assert "::-webkit-scrollbar" not in block
+    assert "scrollbar-gutter: stable" not in block
+    assert html.index("scrollbar-gutter: stable") < guard
+
+
+def test_no_scrollable_surface_fades_its_own_end():
+    """A mask-image gradient dissolves the last lines of a scrolling pane, which is the
+    defect PR #24 removed: the closing recommendation of a report is what a reader needs.
+    """
+    html = client.get("/").text
+    assert "mask-image" not in html
+    assert "my-auto" in html

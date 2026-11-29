@@ -273,6 +273,59 @@ Every class that carries a colour is spelled per theme, in both the dashboard an
 fragments rendered from `src/api/routes.py`. Adding a class with only a dark value makes
 the light theme unreadable, which is the mistake to watch for here.
 
+## Scrollbars carry the same material
+
+The browser draws scrollbars itself, and its default is a grey channel with a grey thumb —
+the one part of a glass panel that arrives in a colour the stylesheet never chose. `.glass-scroll`
+in the stylesheet block of `src/web/index.html` restates them in the tokens the page already
+uses: a thin channel, a transparent track so the fill shows through it, and a thumb in the hue of
+the primary action — indigo-600 tinted in light, indigo-300 tinted in dark — so the button, the
+links, the orb and the scrollbars are one control colour instead of three plus a grey. A hairline
+on the thumb gives it an edge the way a panel has one.
+
+**The thumb is a tint of the action's hue, not the action's fill.** The pressed *Analyze & Triage
+Payload* button carries solid indigo-600 with white copy, and that solid fill is the page's focal
+point. A scrollbar appears while a pane is hovered, so a second solid indigo pill in a pane beside
+the button would compete with the one thing the page is built around; the thumb sits at 55% ink in
+light and 35% in dark, and its hover deepens to indigo-500 / indigo-400, which is the button's own
+hover colour. Severity chips are untouched — they encode state and must not read as a control.
+
+**The two dialects cannot both apply in one browser.** A browser ignores the `::-webkit-scrollbar`
+family on any element whose computed `scrollbar-color` is anything other than `auto`, and Chrome,
+Edge and Safari support `scrollbar-color` as well as the pseudo-elements. Declaring both without a
+guard is therefore not a belt-and-braces fallback: it silences the pseudo-elements in Chrome and
+leaves its default grey square thumb, which is why the first version of this utility looked
+unchanged in Chrome. The standard pair now sits inside `@supports (-moz-appearance: none)`, which
+only Firefox matches, and the pseudo-elements stay unscoped for every other browser. `scrollbar-gutter`
+is declared outside both, because every browser that draws a scrollbar reserves the gutter.
+
+**No arrow buttons.** `::-webkit-scrollbar-button` is declared `display: none` rather than left
+undeclared, so Chrome never draws its own. A 6px channel has no room for arrows, and dragging the
+thumb already scrolls — buttons would be a second affordance for the same job. If arrows are ever
+wanted they need a wider channel, which is a layout change and belongs in an issue, not in a
+material rule.
+
+A scrollbar is a hover-time surface in Chrome: with a transparent track it only appears while the
+pointer is over the pane or the pane is being scrolled. So a thumb is meant to be noticed when it
+appears and invisible otherwise; if it still reads like Chrome's own default, raise the thumb alpha
+rather than adding a track — a filled track is the grey this utility exists to remove.
+
+It is applied to the four surfaces that scroll and to nothing else: `#dashboard-grid`, the
+`#raw_logs` textarea, `#analysis-column` and `#triage-results`. No scroll wrapper is added and no
+overflow is moved between elements — the utility is a material, not a layout change.
+
+`scrollbar-gutter: stable` reserves the channel whether or not a scrollbar is drawn, so a burst
+that crosses the pane height never reflows the copy beside it. Padding in place of the gutter is
+the wrong trade: it pushes text away from the edge permanently, including on the five-line burst
+that draws no scrollbar at all. The track keeps `margin-block: 8px` so a thumb never pokes into a
+`rounded-xl` corner.
+
+Nothing on a scrollable surface gets a fade-out mask. A `mask-image` gradient dissolves the last
+lines of the pane, which is the defect PR #24 removed: the closing recommendation of a report is
+the part a reader needs, and the mask fades the thumb region too because the scrollbar is painted
+inside the element it is applied to. If a soft edge is ever wanted, it belongs on a surface that
+does not scroll.
+
 ## Sections worth finding in the console
 
 The page names its major parts so an inspector can jump straight to one: `#header-nav`,
