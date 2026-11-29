@@ -24,6 +24,11 @@ services:
       # in-stack service instead, and pull the model into that container first.
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      # Webhook signing secrets, one per source. Empty means that source is not
+      # configured, so its endpoint answers 503 instead of accepting unsigned events.
+      # Read per request, so a secret can be added without rebuilding the image.
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      LINEAR_WEBHOOK_SECRET: ${LINEAR_WEBHOOK_SECRET:-}
       # The index lives on a named volume, not inside the image.
       CHROMA_DB_DIR: /app/.chroma_db
       # Report storage. Empty means disabled; the stack below sets a real URL.

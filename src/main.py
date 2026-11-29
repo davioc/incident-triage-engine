@@ -24,12 +24,16 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 # Standard absolute imports using 'src.'
 from src.api.routes import router as api_router  # noqa: E402
+from src.api.webhooks import router as webhook_router  # noqa: E402
 from src.config import settings  # noqa: E402
 
 app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION)
 
 # 1. Register API routes from routes.py (includes /api/v1/health)
 app.include_router(api_router)
+# 1b. Webhook ingestion routes: the dashboard app answers the same /api/v1
+# contract as the API app rather than a subset of it.
+app.include_router(webhook_router)
 
 # 2. Path to the web frontend directory
 WEB_DIR = Path(__file__).parent / "web"
