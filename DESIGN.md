@@ -72,6 +72,54 @@ shown in the Serving menu, not a rejected switch: the request may still succeed,
 operator sees which models the endpoint actually offered. Switching to `openai` without
 an API key is rejected and the previous backend keeps serving.
 
+## Webhook ingestion
+
+Two sources can post events to this service: GitHub (`POST /api/v1/webhooks/github`) and
+Linear (`POST /api/v1/webhooks/linear`). Both are mounted on the shared router, so the
+dashboard app and the API app expose the same paths. An adapter in `src/webhooks.py` owns
+one source — its signature header, the events worth triaging, and how a payload becomes log
+lines — and ends as text that `parse_log_line` accepts. Nothing in an adapter calls the
+analyzer: the route hands the normalized text to `engine.process_raw_logs` through the same
+`run_pipeline` helper the dashboard and `POST /api/v1/triage` use, so a webhook event and a
+pasted burst fail in exactly the same way.
+
+The order these endpoints answer in is the contract:
+
+1. **Configured.** With no secret set for that source the answer is 503 naming
+   `<SOURCE>_WEBHOOK_SECRET`. Accepting an event nobody can verify would make the endpoint a
+   public triage form.
+2. **Size.** Above `WEBHOOK_MAX_BODY_BYTES` (32 KB by default) the answer is 413, before
+   any parsing.
+3. **Signature.** HMAC-SHA256 over the *raw* bytes, compared against the source's header —
+   `x-hub-signature-256` prefixed with `sha256=` for GitHub, `linear-signature` as a bare
+   hex digest for Linear — and 403 before parsing. Verifying first is what keeps a tampered
+   body from ever reaching an analyzer.
+4. **Readable.** Signed but not readable JSON answers 400 naming what was unreadable.
+5. **Actionable.** A signed event that carries nothing to analyse answers 200 with a
+   reason: GitHub `ping`, `issues` actions other than `opened` and `reopened`, and Linear
+   types outside `issue_created`, `issue_updated` and `issue_comment_created`. A sender
+   treats a 4xx as a failed delivery and retries it, so refusing a ping would turn one ping
+   into a dozen requests.
+6. **Already handled.** A delivery id seen before answers 200 with `duplicate: true` and no
+   analyzer call. GitHub's `x-github-delivery` header is the key, Linear's event id is
+   theirs, and when neither is present the digest of the body stands in. Ids are kept in a
+   bounded ledger (`WEBHOOK_DELIVERY_MEMORY`, 200 by default) so a long-lived server does
+   not grow without limit.
+
+A tracker event is not a log line. When a payload carries no lines the parser already
+accepts, the adapter synthesizes one: the level and status come from the issue's labels
+(`critical`, `sev-1`, `p0` and `urgent` read as `ERROR 500`; `bug`, `incident`, `sev-2`, `p1`
+and `high` as `ERROR 502`; `medium` and `normal` as `WARN 500`; anything else as `INFO 200`),
+and an unlabelled issue falls back to `WARN 500`. Lines inside a code fence are preferred
+over prose, and duplicates are dropped so one anomaly is not counted twice. The latency on a
+synthesized line is `0ms` because a tracker sends no timing data; inventing a latency is
+exactly the invented detail this contract forbids. The response carries `synthesized: true`,
+so a report built from a guess is never mistaken for a burst.
+
+`GET /api/v1/webhooks` lists what each source accepts, its signature header, and whether a
+secret is set — never the secret itself. Secrets are read per request, so a container can
+add one without a rebuild.
+
 ## The stored-report notice
 
 The dashboard's right column carries one element with `id="storage-status"` that is

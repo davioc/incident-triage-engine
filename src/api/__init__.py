@@ -7,6 +7,7 @@ run against the wrong app. Flask is not used anywhere in this project.
 from fastapi import FastAPI
 
 from src.api.routes import engine, router
+from src.api.webhooks import router as webhook_router
 from src.config import settings
 
 app = FastAPI(
@@ -19,5 +20,7 @@ app = FastAPI(
 )
 
 app.include_router(router)
+# Week 8 ingestion: GitHub and Linear events enter this pipeline through a router.
+app.include_router(webhook_router)
 
-__all__ = ["app", "engine", "router"]
+__all__ = ["app", "engine", "router", "webhook_router"]

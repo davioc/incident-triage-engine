@@ -3,7 +3,8 @@
 > **Status:** Active - In Progress  
 > A modular, high-performance SRE incident triage pipeline and dashboard: it parses raw
 > log telemetry, retrieves runbook context, and produces schema-validated root-cause
-> reports with escalation alerts, built with **FastAPI**, **HTMX**, **Tailwind CSS**,
+> reports with escalation alerts — from a pasted burst, an API call, or a signed GitHub
+> or Linear webhook event — built with **FastAPI**, **HTMX**, **Tailwind CSS**,
 > **ChromaDB**, and **Pydantic**.
 
 ![CI](https://github.com/davioc/incident-triage-engine/actions/workflows/main.yml/badge.svg)
@@ -57,13 +58,23 @@ report is marked degraded (`requires_escalation = False`, `metadata.degraded` se
 fabricated alert never looks like LLM analysis. Output that fails `IncidentReport`
 validation is rejected with HTTP 502 rather than silently replaced.
 
+**Webhook ingestion:** GitHub and Linear can post events instead of a pasted burst.
+`POST /api/v1/webhooks/github` verifies `x-hub-signature-256` and
+`POST /api/v1/webhooks/linear` verifies `linear-signature` — both HMAC-SHA256 over the raw
+body — before the payload is parsed, then turn the event into log lines and run the same
+pipeline through the same failure policy. `GET /api/v1/webhooks` lists the events each
+source accepts and whether a signing secret is configured. See `DESIGN.md` for the
+verification order, deduplication, and how an issue without log lines is turned into one.
+
 ---
 
 ## 🗂️ Repository Structure
 
 ```text
 src/api/routes.py   # The /api/v1 contract + HTMX HTML fragment rendering
-src/api/__init__.py # Standalone API app (mounts that router)
+src/api/__init__.py # Standalone API app (mounts that router and the webhook router)
+src/api/webhooks.py # Webhook routes: verify the signature, then run the shared pipeline
+src/webhooks.py     # GitHub and Linear adapters: payload -> log lines, delivery dedup
 src/main.py         # Dashboard app (router + src/web/index.html at /)
 src/engine.py       # Parse -> runbook retrieval -> analyze -> alert payload
 src/llm_client.py   # mock / ollama / openai modes; json_schema for Ollama, tools for OpenAI
@@ -80,7 +91,7 @@ scripts/incident_cli.py         # CLI: JSON-lines log file -> incident report
 scripts/ingest_runbooks.py      # CLI: ingest runbooks and probe similarity queries
 docs/runbooks/*.md    # Remediation runbooks indexed for retrieval
 docs/adr/             # Architecture decision records (pipeline, database choice)
-tests/                # pytest suite (parser, schema, llm client, engine, api, cli, db)
+tests/                # pytest suite (parser, schema, llm client, engine, api, webhooks, cli, db)
 Dockerfile            # API + dashboard image (non-root, ONNX model pre-warmed)
 docker-compose.yml    # app + Postgres + optional Ollama profile + data volumes
 setup.cfg             # flake8 settings aligned with black's 88-char limit
@@ -295,6 +306,51 @@ default, and `OLLAMA_MODEL` / `OPENAI_MODEL` still supply the model when you omi
 `model=`. Switching to `openai` without `OPENAI_API_KEY` is a `400` that leaves the
 previous backend in place rather than a silent fallback.
 
+### Optional: accept webhook events
+
+Set a signing secret per source. A source with no secret answers `503` rather than
+accepting unsigned events, so the endpoint is never a public triage form:
+
+```dotenv
+GITHUB_WEBHOOK_SECRET=<the secret you typed into the GitHub webhook>
+LINEAR_WEBHOOK_SECRET=<the signing secret Linear shows for the webhook>
+```
+
+An environment variable of the same name wins over `.env`, so a container can add a secret
+without a rebuild. Two limits are configurable: `WEBHOOK_MAX_BODY_BYTES` (bodies above it
+are refused with `413` before parsing) and `WEBHOOK_DELIVERY_MEMORY` (how many delivery ids
+are remembered for redelivered events).
+
+Point a GitHub webhook at `POST /api/v1/webhooks/github` with the *issues* and *issue
+comment* events, and a Linear webhook at `POST /api/v1/webhooks/linear`. Signing is
+HMAC-SHA256 over the raw body: GitHub sends it in `x-hub-signature-256` prefixed with
+`sha256=`, Linear sends the bare hex digest in `linear-signature`. A signed event that is
+not worth triaging — a GitHub `ping`, an `issues` `closed` action, a Linear type this
+service does not read — answers `200` with a reason, because a sender retries a `4xx` and
+one ping would become a dozen requests. A delivery id already handled answers `200` with
+`duplicate: true` and no analyzer call.
+
+The contract itself is readable without a secret:
+
+```bash
+curl "http://127.0.0.1:8001/api/v1/webhooks"   # accepted events, headers, secret presence
+```
+
+To try one locally without a sender, sign the bytes yourself:
+
+```bash
+body='{"action":"opened","repository":{"full_name":"davioc/incident-triage-engine"},"issue":{"number":41,"title":"checkout keeps failing","labels":[{"name":"bug"}],"body":"```text\n2026-11-28 04:00:01 [ERROR] 500 820ms - checkout-service upstream timeout\n```"}}'
+sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET" | awk '{print "sha256="$2}')
+curl -X POST "http://127.0.0.1:8001/api/v1/webhooks/github" \
+  -H "content-type: application/json" -H "x-github-event: issues" \
+  -H "x-github-delivery: demo-1" -H "x-hub-signature-256: $sig" \
+  --data-binary "$body"
+```
+
+The response carries the incident report plus `normalized_logs`, the lines the event was
+turned into, and `synthesized`, which says whether the event had no lines of its own and
+one was guessed from its labels.
+
 ---
 
 ## 🐳 Docker
@@ -318,7 +374,10 @@ Then open <http://localhost:8000>. The image is built from `Dockerfile` and:
 - applies Alembic migrations before serving when `DATABASE_URL` is set, and stops the
   container if a migration fails rather than storing reports in a mismatched schema;
 - runs as a non-root user and reports readiness through `/api/v1/health`, whose `server`
-  block names the answering process (hostname `incident-triage-engine-app`, pid, address).
+  block names the answering process (hostname `incident-triage-engine-app`, pid, address);
+- accepts signed GitHub and Linear events when `GITHUB_WEBHOOK_SECRET` or
+  `LINEAR_WEBHOOK_SECRET` is set in the environment; with no secret those endpoints answer
+  `503`, so the container never accepts an event it cannot verify.
 
 The stack also starts `postgres:16-alpine`, and the app points at it by default with
 `DATABASE_URL=postgresql+psycopg://triage:triage@postgres:5432/triage`, so report storage

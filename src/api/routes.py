@@ -388,6 +388,55 @@ async def sample_logs(
         )
 
 
+def run_pipeline(
+    raw_logs: str, max_context_lines: Optional[int] = 50
+) -> Dict[str, Any]:
+    """
+    Run the pipeline (ADR 0001 stages 1-4) and turn its failures into HTTP answers.
+
+    The dashboard, a plain API caller and a webhook event all use this, so the two failure
+    modes are answered the same way for every origin: an analyzer result that does not
+    validate against ``IncidentReport`` is a provider fault (502), and anything else is a
+    server fault (500) naming the reason. Ingestion is not a second pipeline, which is why the
+    error policy sits here once rather than beside each route.
+    """
+    try:
+        return engine.process_raw_logs(raw_logs, max_context_lines=max_context_lines)
+    except ValidationError as exc:
+        # The analyzer returned something that is not an IncidentReport. Surface it as a
+        # provider failure instead of silently substituting a heuristic report.
+        logger.warning("Analyzer output failed schema validation: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Analyzer output failed schema validation: {exc.errors()}",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Triage execution failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"An error occurred during log triage execution: {exc}",
+        ) from exc
+
+
+def record_results(
+    results: Dict[str, Any], raw_logs: str, origin: str
+) -> Dict[str, Any]:
+    """Store the report, report what storage did, and log the run once, per origin."""
+    metadata = results["metadata"]
+    metadata["storage"] = persist_report(results, raw_logs)
+    logger.debug(
+        "%s %s: %d logs ingested, %d error logs, %d unparseable, degraded=%s, stored=%s",
+        origin,
+        results["incident_report"].get("incident_id"),
+        metadata.get("total_logs_ingested"),
+        metadata.get("error_logs_analyzed"),
+        metadata.get("unparseable_lines"),
+        metadata.get("degraded"),
+        metadata["storage"].get("stored"),
+    )
+    return metadata
+
+
 @router.post(
     "/api/v1/triage",
     summary="Ingest raw logs and generate a structured triage report",
@@ -414,38 +463,8 @@ async def triage_logs(
             detail="raw_logs string cannot be empty or whitespace only.",
         )
 
-    try:
-        results = engine.process_raw_logs(
-            payload.raw_logs,
-            max_context_lines=payload.max_context_lines,
-        )
-    except ValidationError as exc:
-        # The analyzer returned something that is not an IncidentReport. Surface it as a
-        # provider failure instead of silently substituting a heuristic report.
-        logger.warning("Analyzer output failed schema validation: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Analyzer output failed schema validation: {exc.errors()}",
-        ) from exc
-    except Exception as exc:
-        logger.exception("Triage execution failed")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred during log triage execution: {exc}",
-        ) from exc
-
-    metadata = results["metadata"]
-    metadata["storage"] = persist_report(results, payload.raw_logs)
-    logger.debug(
-        "Triage %s: %d logs ingested, %d error logs, %d unparseable, degraded=%s, "
-        "stored=%s",
-        results["incident_report"].get("incident_id"),
-        metadata.get("total_logs_ingested"),
-        metadata.get("error_logs_analyzed"),
-        metadata.get("unparseable_lines"),
-        metadata.get("degraded"),
-        metadata["storage"].get("stored"),
-    )
+    results = run_pipeline(payload.raw_logs, payload.max_context_lines)
+    record_results(results, payload.raw_logs, "Triage")
 
     if request.headers.get("HX-Request") == "true":
         return HTMLResponse(content=render_triage_html(results))
