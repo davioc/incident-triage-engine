@@ -115,22 +115,35 @@ the light theme mirrors them, and the pair below is what the page ships now.
   `bg-slate-950/50`, with `text-slate-400` and `text-slate-600` text.
 - Type: sub-headings are `text-xs font-semibold text-slate-300 uppercase tracking-wider`;
   timestamps and log lines are mono, `text-slate-400` or `text-slate-500` at
-  `text-[10px]`.
+  `text-[10px]`. The scale below replaces this, including the three loaded faces, so
+  restoring the baseline means dropping the font links and the `@theme` block with it.
 - Layout: twelve columns, five for input and seven for output, collapsing to one column
   below the `lg` breakpoint.
 
-## Glass on the output surfaces
+## Glass is one material
 
-The surfaces that show results — the right column, the empty results panel, the report
-card and the stored-report notice — carry one treatment so the output column reads as a
-single material. It is two tokens, spelled the same in `GLASS_PANEL_CLASSES`
-(`src/api/routes.py`) and on the column in `src/web/index.html`:
+Glass is not only on the output surfaces: the header, the input column, the output column,
+the report card and the stored-report notice all carry the same treatment, so the page is
+one material in light and in dark rather than three fills that disagree. Five tokens carry
+it, spelled the same in `GLASS_PANEL_CLASSES` (`src/api/routes.py`) and on the surfaces in
+`src/web/index.html`:
 
-- Glass fill: `bg-white/60` in light, `dark:bg-white/10` in dark.
-- Glass border: `border-slate-900/10` in light, `dark:border-white/15` in dark.
-- Inside a glass panel the rules use the border token without its width
-  (`GLASS_RULE_CLASSES`) and a row uses `GLASS_ROW_CLASSES`.
-- The shadow carries a top highlight and a soft drop in both themes.
+- Fill: `bg-white/25` in light, `dark:bg-white/10` in dark. A heavier light fill reads as
+  a card sitting on the page rather than as the page's own surface.
+- Backdrop: `backdrop-saturate-150`, so the blur behind a light panel picks up colour
+  instead of grey.
+- Sheen: `bg-linear-to-br from-white/50 to-transparent`, a diagonal light from the top
+  corner; `dark:from-white/10` keeps it quiet in dark.
+- Edge: `border-white/80` in light, `dark:border-white/15` in dark. The edge of a panel is
+  bright in light because a slate hairline on a near-white fill reads as a flat outline.
+- Shadow: `inset-shadow-sm inset-shadow-white/90` for the inner light, and
+  `shadow-[0_8px_32px_0_rgba(31,38,135,0.12)]` in light — a drop tinted with the accent
+  rather than a grey smudge — with the deeper dark shadow kept.
+
+A separator *inside* a panel is still `GLASS_RULE_CLASSES`
+(`border-slate-900/10 dark:border-white/15`) without a border width, and a row inside a
+panel is `GLASS_ROW_CLASSES`. A bright edge and a quiet separator are different jobs: a
+white hairline inside a near-white fill separates nothing.
 
 Controls sit on the glass rather than beside it, spelled as tokens in
 `src/api/routes.py` and identically in `src/web/index.html`:
@@ -139,14 +152,19 @@ Controls sit on the glass rather than beside it, spelled as tokens in
   `shadow-lg shadow-indigo-500/25` and an inset top highlight. A saturated fill is what
   leaves a focal point on translucent surfaces; a translucent button beside them would
   give nothing to press.
+- Control height: `CONTROL_SIZE_CLASSES` — `h-11 px-4 py-2.5 text-sm rounded-lg` with the
+  button centred inside it. *Serving*, *Analyze & Triage Payload* and *Clear* share one
+  box; padding alone let a wrapped backend label stretch the menu button past its
+  neighbours, which is the drift a reader sees as sloppiness rather than as wrapping.
 - Ghost: `GHOST_CLASSES` — `bg-slate-900/5` and `dark:bg-white/10` with the hairline
-  border and a hover shift, for *Clear*, the Serving control, the theme control and the
-  sample button.
+  border and a hover shift, for *Clear*, the Serving control and the theme control. A
+  control keeps the slate hairline while a card gets the bright edge: a ghost with a
+  white border on a light glass panel has no visible extent at all.
 - Input: `INPUT_CLASSES` — `bg-white/80` and `dark:bg-slate-950/60` with a hairline
   border, then `focus:border-indigo-500` and `focus:ring-2 focus:ring-indigo-500/20`.
   Sinking the field darker in dark mode reads as recessed depth, so it looks like
-  something to type into rather than a panel to read. The textarea sits on the opaque
-  left column, not behind a blur.
+  something to type into rather than a panel to read. The left column is now glass, so
+  this opaque fill is what keeps the textarea legible over whatever sits behind it.
 - Badge or pill: `BADGE_CLASSES` — a translucent indigo tint (`bg-indigo-500/15`,
   `border-indigo-500/25`) instead of an opaque sticker, so it ties to the background orb
   without covering the panel behind it. `NEUTRAL_PILL_CLASSES` and `ESCALATION_CLASSES`
@@ -158,14 +176,41 @@ hue rather than two competing ones.
 
 Severity chips keep their classes untouched under any surface treatment, so a label's
 meaning does not change with the surface it sits on; the amber notice keeps its own
-translucent tint (`AMBER_NOTE_CLASSES`) rather than inheriting the neutral glass ones.
-Text on a glass fill is themed
+translucent tint (`AMBER_NOTE_CLASSES`) rather than inheriting the neutral glass ones, and
+takes the saturate and shadow of the material without the white sheen, which would wash
+the tint out. Text on a glass fill is themed
 (`TEXT_TITLE_CLASSES`, `TEXT_BODY_CLASSES`, `TEXT_LABEL_CLASSES`, `TEXT_META_CLASSES`)
 because the light fill is near-white and the dark theme's body text would not read on it.
 
 The faint radial wash that used to sit behind the grid is gone: it existed to give the
 blur something to work on, and with it the page looked tinted rather than glass. The
 background is the plain canvas from the baseline.
+
+## Type scale and faces
+
+Three faces, loaded from Google Fonts with `display=swap` and configured as the Tailwind
+theme so the utilities and the stylesheet agree: Inter as `--font-sans` for UI text, Plus
+Jakarta Sans as `--font-heading` for headers, JetBrains Mono as `--font-mono` for metrics,
+IDs and the log pane. The stacks behind them are what renders when there is no network.
+
+- Eyebrow or field label: `TEXT_EYEBROW_CLASSES` — `text-xs font-semibold uppercase
+  tracking-wider` in `text-indigo-600` and `dark:text-indigo-400`. Used for
+  *Affected Services:* and *Status:* on a report, the section headers inside it, the
+  *Stored reports* label and the *Analysis backend* menu heading. It is the accent splash
+  above a block, so it never carries body copy.
+- Main header: `TEXT_GRADIENT_CLASSES` — a vertical fade, `from-slate-900 to-slate-600` in
+  light and `from-white to-white/70` in dark, clipped to the text. Used for the page title
+  and the two column headers, including the empty-state heading.
+- Section subheader: `TEXT_TITLE_CLASSES` — solid `font-heading font-semibold` in
+  `text-slate-800` and `dark:text-slate-100`, used for the incident title on a report card
+  so a block anchor does not compete with the page header.
+- Body: `text-sm leading-relaxed` with `TEXT_BODY_CLASSES`
+  (`text-slate-600 dark:text-slate-300`). Softer contrast keeps the bright headers standing
+  out; the size and leading are set where the class is applied, because a token that names
+  a font size fights the size of the line it lands on.
+- `body` gets `-webkit-font-smoothing: antialiased` and the Firefox equivalent. Small light
+  text on a dark glass fill is what subpixel antialiasing blurs, and smoothing it is the
+  difference between quiet copy being readable and being decoration.
 
 ## Light and dark
 
@@ -191,6 +236,14 @@ The page names its major parts so an inspector can jump straight to one: `#heade
 filled), with one decorative orb behind the empty-state icon in
 `bg-indigo-400/30` and `dark:bg-indigo-600/30`. Elements swapped into it — report cards,
 notices, error cards — keep their own classes; the panel sets the surface, not the type.
+
+The panel scrolls rather than clips. Content is pushed to the middle by the wrapper's
+`my-auto` margins, not by centring inside a box with `overflow: hidden`: centring that way
+puts equal space above and below the content and hides what does not fit, so a long report
+lost its first and last lines. `#dashboard-grid` is `min-h-0 overflow-y-auto`, and the
+analysis column keeps its own internal scroll only at `lg`, where the two columns sit side
+by side. Below `lg` they stack into one column taller than the viewport and the grid
+scrolls.
 
 ## The sample burst
 
@@ -220,12 +273,14 @@ info line sits above them.
 The picker reads as a choice, not a set of buttons. The info line above the chips names
 randomized cloud incident logs and says the size fills the pane below, because "what to
 load" alone did not say how much or whether pressing it again changed anything. An
-unpressed chip is a translucent pill over the column — `bg-slate-900/5` with a
-`border-slate-900/10` hairline in light, `dark:bg-white/10` with `dark:border-white/15` in
-dark — and the pressed one carries a saturated indigo fill, a top highlight, a soft drop
-and the checkmark, so the size behind the text on screen is the obvious focal point. The
-pressed fill needs no light spelling: white text on indigo-600 reads on a light column as
-well as a dark one, and that is the one saturated fill on the input pane.
+unpressed chip is a tint of the primary action rather than a slate pill —
+`bg-indigo-500/15` with a `border-indigo-500/25` edge and `text-indigo-700`,
+`dark:text-indigo-300` in dark — and the pressed one carries the primary fill itself:
+indigo-600 with the button's top highlight, a soft indigo drop and the checkmark, so the
+size behind the text on screen is the obvious focal point. The pressed fill needs no light
+spelling: white text on indigo-600 reads on a light column as well as a dark one, and that
+is the one saturated fill on the input pane besides the submit button. The chips keep their
+`px-2 py-1 text-[11px]` size; only the colour moved.
 
 ## Rules for changing this surface
 
@@ -240,8 +295,18 @@ well as a dark one, and that is the one saturated fill on the input pane.
 - Severity chip classes live in `SEVERITY_CHIP_CLASSES` so the report view and the notice
   colour the same levels the same way.
 - `GLASS_PANEL_CLASSES` renders the report card and the notice, and `src/web/index.html`
-  repeats the same fill and border tokens on the column that wraps them. Changing one
-  without the other leaves the output column in two materials.
+  repeats the same fill, saturate, sheen, edge and shadow on the header, the two columns
+  and the results canvas. Changing one side leaves the page in two materials.
+- `CONTROL_SIZE_CLASSES` is spelled in both places too: the page's *Analyze & Triage
+  Payload* and *Clear* and the menu button rendered by `/api/v1/mode` must share a height,
+  and only the fragment makes that visible when the label wraps.
+- The type scale is configured in CSS, not in a JS config object: `@theme` in
+  `src/web/index.html` names the faces, and `TEXT_EYEBROW_CLASSES` and
+  `TEXT_GRADIENT_CLASSES` in `src/api/routes.py` name the roles. A header that names a
+  colour instead of a fade loses the glass look; a label that names a fade loses legibility.
+- The empty state names what a report contains, because it is the only place that can
+  explain a report before one exists. The chip line above the input pane already says where
+  sample lines come from, so the canvas copy must not repeat it.
 - A colour class is spelled for both themes. A class that only names a dark value is a
   light-theme bug, and the offline dashboard tests read the served HTML, so the markup a
   browser actually receives is what gets checked.

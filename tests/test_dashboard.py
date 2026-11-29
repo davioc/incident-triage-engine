@@ -9,8 +9,10 @@ import re
 from fastapi.testclient import TestClient
 from src.api.routes import (
     AMBER_FLAG_CLASSES,
+    CONTROL_SIZE_CLASSES,
     GLASS_PANEL_CLASSES,
     GLASS_RULE_CLASSES,
+    TEXT_EYEBROW_CLASSES,
     render_triage_html,
 )
 from src.config import settings
@@ -18,6 +20,22 @@ from src.log_parser import parse_log_line
 from src.main import app
 
 client = TestClient(app)
+
+GLASS_FILL = "bg-white/25 dark:bg-white/10"
+GLASS_EDGE = "border border-white/80 dark:border-white/15"
+GLASS_SHADOW = "shadow-[0_8px_32px_0_rgba(31,38,135,0.12)]"
+GLASS_INNER = "inset-shadow-sm inset-shadow-white/90"
+GLASS_SHEEN = "bg-linear-to-br from-white/50 to-transparent"
+GRADIENT_HEADER = (
+    "bg-linear-to-b from-slate-900 to-slate-600"
+    " dark:from-white dark:to-white/70 bg-clip-text text-transparent"
+)
+
+
+def _line_containing(html: str, marker: str) -> str:
+    """The markup line that carries an id, so a check can say which surface got which
+    treatment rather than that the string appears somewhere on the page."""
+    return next(line for line in html.splitlines() if marker in line)
 
 
 def test_dashboard_renders_with_badge_version():
@@ -86,46 +104,143 @@ def test_dashboard_sample_burst_parses():
         assert not unparseable, f"{size} lines the parser rejects: {unparseable[:3]}"
 
 
-def test_dashboard_chips_read_in_both_themes():
-    """The chips arrived on a dark-only page, and this branch makes the theme a choice, so
-    an unpressed chip needs a light fill as well as a dark one. The pressed chip keeps its
-    indigo fill in both themes because white text on indigo-600 reads either way."""
+def test_chips_are_the_primary_action_in_a_lighter_weight():
+    """The chips took the slate tint of a secondary control while every other control on
+    that pane is indigo. They keep their size and their `aria-pressed` state, and take the
+    indigo family: a tint of the primary fill when unpressed, the primary fill itself when
+    pressed, which white text carries in either theme."""
     html = client.get("/").text
-    assert "border border-slate-900/10 bg-slate-900/5 text-slate-700" in html
-    assert "dark:border-white/15 dark:bg-white/10 dark:text-slate-200" in html
-    assert "border border-white/15 bg-white/10 text-slate-300" not in html
+    assert "border border-indigo-500/25 bg-indigo-500/15 text-indigo-700" in html
+    assert "dark:text-indigo-300 dark:hover:bg-indigo-500/30" in html
+    assert "px-2 py-1 text-[11px] uppercase rounded-full" in html
+    assert "background-color: rgb(79 70 229)" in html
+    # The slate chip spelling is gone, not merely unused. The chip's classes sit on
+    # their own line inside the tag, so read the attribute rather than the line.
+    chip_class = re.search(r'data-size="small"[^>]*class="([^"]+)"', html).group(1)
+    assert "border-indigo-500/25" in chip_class
+    assert "bg-slate-900/5" not in chip_class
 
 
-def test_dashboard_glass_covers_the_output_surfaces():
-    """The output column is glass in both themes. The input column keeps an opaque fill
-    because that is where a reader types, but the controls inside it are translucent."""
+def test_one_glass_material_covers_every_surface():
+    """Header, input column, output column, report card and notice are one material, so
+    dark mode no longer has three fills that disagree. Light carries a lighter fill, a
+    saturated backdrop, a sheen, a bright edge and an accent-tinted drop."""
     html = client.get("/").text
-    assert "bg-white/60 dark:bg-white/10" in html
-    assert "border border-slate-900/10 dark:border-white/15" in html
-    assert "backdrop-blur-sm" in html
+    assert html.count(GLASS_FILL) >= 3
+    assert GLASS_EDGE in html
+    assert "backdrop-saturate-150" in html
+    assert GLASS_SHEEN in html
+    assert GLASS_INNER in html
+    assert GLASS_SHADOW in html
     assert "bg-black/20" not in html
-    assert "flex flex-col bg-white dark:bg-slate-900" in html
+    # No opaque column left over from the previous scheme.
+    assert "flex flex-col bg-white dark:bg-slate-900" not in html
 
 
-def test_dashboard_controls_read_on_glass():
-    """A translucent panel makes every control beside it look equally pressable, so the
-    primary action is the only saturated fill, secondaries carry a hairline border, and
-    the input sinks instead of lifting."""
+def test_header_and_columns_share_the_dark_fill():
+    """In dark mode the header and the input column carried their own fills while the
+    output column was glass. Each of the three now carries the glass fill on its own tag,
+    which is what the reader sees as one page."""
     html = client.get("/").text
-    assert "bg-indigo-600 hover:bg-indigo-500" in html
-    assert "shadow-lg shadow-indigo-500/25" in html
-    assert "bg-slate-900/5 hover:bg-slate-900/10" in html
-    assert "dark:bg-white/10 dark:hover:bg-white/15" in html
+    for marker in (
+        'id="header-nav"',
+        'id="ingestion-column"',
+        'id="analysis-column"',
+    ):
+        assert GLASS_FILL in _line_containing(html, marker)
+        assert "dark:bg-white/10" in _line_containing(html, marker)
+
+
+def test_the_field_inside_the_glass_stays_opaque():
+    """A place to type must not be softened by whatever sits behind it, so the column is
+    glass while the textarea keeps its own opaque fill."""
+    html = client.get("/").text
     assert "bg-white/80 dark:bg-slate-950/60" in html
     assert "focus:border-indigo-500" in html
     assert "focus:ring-2 focus:ring-indigo-500/20" in html
 
 
-def test_dashboard_accent_is_one_hue():
-    """Sky was the accent before glass and indigo is now, so the CTA, the links and the
-    orb are the same colour rather than two competing ones. Severity chips keep their own
-    classes, so a label's meaning never changes with the surface it sits on."""
+def test_action_row_controls_are_one_height():
+    """*Serving*, *Analyze & Triage Payload* and *Clear* shared padding but not a height,
+    so a wrapped backend label stretched the menu button past its neighbours. All three
+    carry the same height token, the page and the rendered fragment alike."""
     html = client.get("/").text
+    assert html.count("h-11 px-4 py-2.5 text-sm rounded-lg") >= 2
+    assert (
+        CONTROL_SIZE_CLASSES
+        in client.get("/api/v1/mode", headers={"HX-Request": "true"}).text
+    )
+
+
+def test_the_type_scale_is_loaded_and_applied():
+    """Three faces, configured as the Tailwind theme so `font-heading`, `font-sans` and
+    `font-mono` are the same faces the stylesheet asks for. Headers fade from the top
+    edge; body copy gets the softer contrast and light text on dark glass is smoothed.
+    """
+    html = client.get("/").text
+    assert "Plus+Jakarta+Sans" in html
+    assert "Inter" in html
+    assert "JetBrains+Mono" in html
+    assert "--font-heading:" in html
+    assert "--font-mono:" in html
+    assert "font-heading" in html
+    assert GRADIENT_HEADER in html
+    assert "-webkit-font-smoothing: antialiased;" in html
+
+
+def test_rendered_report_carries_the_eyebrow_scale():
+    """Field labels and section headers on a report are indigo eyebrows, while the
+    incident title stays solid so a block anchor does not compete with the page header.
+    """
+    fragment = render_triage_html(
+        {"title": "Pool exhaustion", "affected_services": ["gateway"]}
+    )
+    assert TEXT_EYEBROW_CLASSES in fragment
+    assert "Affected Services:" in fragment
+    assert "text-base font-heading font-semibold" in fragment
+
+
+def test_no_hairline_under_the_column_header():
+    """The rule under *Triage Analysis & Metrics* separated nothing: the notice and the
+    report area below it already have their own surfaces."""
+    html = client.get("/").text
+    assert "pb-4 mb-4" not in html
+    assert 'id="analysis-column"' in html
+
+
+def test_empty_state_says_what_a_report_contains():
+    """The old copy repeated what the chip line above already said. The empty state now
+    names the pipeline's output and where the request goes, which is the one place that
+    can explain a report before one exists."""
+    html = client.get("/").text
+    assert "No Triage Report Generated" not in html
+    assert "Awaiting Telemetry" in html
+    assert "grades severity" in html
+    assert "POST /api/v1/triage" in html
+
+
+def test_a_long_report_is_not_clipped():
+    """The results panel centred its content inside a box with `overflow: hidden`, and
+    below the `lg` breakpoint the columns stack into something taller than the viewport,
+    so a report lost its first and last lines. The grid scrolls, the panel scrolls, and
+    centring comes from the wrapper's margins rather than from a clipped flex box."""
+    html = client.get("/").text
+    assert "overflow-hidden" not in _line_containing(html, 'id="dashboard-grid"')
+    assert "overflow-y-auto" in _line_containing(html, 'id="dashboard-grid"')
+    assert "min-h-0" in _line_containing(html, 'id="dashboard-grid"')
+    results = _line_containing(html, 'id="triage-results"')
+    assert "overflow-y-auto" in results
+    assert "justify-center" not in results
+    assert "my-auto" in html
+
+
+def test_dashboard_glass_covers_the_output_surfaces():
+    """The output column and the report card swapped into it are spelled identically, and
+    the accent stays one hue: sky was the accent before glass and indigo replaced it."""
+    html = client.get("/").text
+    assert GLASS_PANEL_CLASSES in html
+    assert "bg-indigo-600 hover:bg-indigo-500" in html
+    assert "shadow-lg shadow-indigo-500/25" in html
     assert "text-indigo-600 dark:text-indigo-300" in html
     assert "bg-sky-600" not in html
     assert "focus:ring-sky-500" not in html
