@@ -5,7 +5,8 @@ upstream, the gateway shedding traffic, the request timing out, and one line sho
 health recovered. Ordinary traffic is drawn around that arc, so pressing a size writes a
 different incident each time rather than the same text again. The arc is always present,
 which is what guarantees the analyzer has a failure cluster to flag whatever the draw
-produces.
+produces, and enough ordinary traffic answers successfully that no draw reads as a total
+outage.
 
 Sizes stay fixed so a burst is comparable between runs, and the draw is fresh per
 request; `seed` makes one burst repeatable when a test needs it.
@@ -15,6 +16,7 @@ other shape would arrive counted in `metadata.unparseable_lines`, which is exact
 the built-in sample must not do.
 """
 
+import math
 import random
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -65,10 +67,18 @@ NODES = ["ip-10-0-4-12", "ip-10-0-7-31", "ip-10-0-9-8"]
 USERS = [89231, 41007, 20455, 77312]
 
 # What a live environment produces beside an incident: the same kinds of failures,
-# spread unevenly, with a majority of successful requests so the error rate is not 100%.
-# Statuses and latencies are drawn together so a 5xx is slow and a 200 is not.
-TRAFFIC_STATUSES = [200, 201, 429, 500, 502, 503, 504]
+# spread unevenly. Statuses and latencies are drawn together so a 5xx is slow and a 200
+# is not. The weights make successes common, but a weight is not a promise: a draw of 60
+# lines can land far below it, which is how issue #50 turned CI red on a branch that
+# changed no code. `MIN_SUCCESS_SHARE` is the promise, enforced after the draw.
+SUCCESS_STATUSES = [200, 201]
+TRAFFIC_STATUSES = SUCCESS_STATUSES + [429, 500, 502, 503, 504]
 TRAFFIC_WEIGHTS = [7, 4, 2, 2, 1, 2, 1]
+
+# The share of a burst that must answer successfully, whatever the draw produced. Two
+# fifths clears "most requests worked" while leaving the incident arc dense, and it only
+# upgrades ordinary traffic, never an arc line.
+MIN_SUCCESS_SHARE = 0.4
 TRAFFIC_MESSAGES = {
     200: ["GET /api/v1/health operational", "POST /checkout accepted"],
     201: ["POST /orders created host=orders-service:8081"],
@@ -133,6 +143,22 @@ def _latency(rng: random.Random, status_code: int) -> int:
     return rng.randint(15, 180)
 
 
+def _success_floor(count: int) -> int:
+    """How many lines of a burst must answer successfully."""
+    return math.ceil(count * MIN_SUCCESS_SHARE)
+
+
+def _top_up_successes(rng: random.Random, statuses: list[int], deficit: int) -> None:
+    """Upgrade ordinary failures into successes, at random, until the floor is met.
+
+    Only traffic is touched: the incident arc stays as drawn, so topping up never thins
+    the failure cluster the analyzer is meant to find.
+    """
+    failing = [index for index, status in enumerate(statuses) if status >= 400]
+    for index in rng.sample(failing, min(deficit, len(failing))):
+        statuses[index] = rng.choice(SUCCESS_STATUSES)
+
+
 def build_sample_logs(size: str, seed: Optional[int] = None) -> list[str]:
     """Return a burst of `count` log lines for the named size.
 
@@ -149,12 +175,23 @@ def build_sample_logs(size: str, seed: Optional[int] = None) -> list[str]:
     count = SIZES[size]
     rng = random.Random(seed)
 
+    arc = ARC[:count]
+    traffic = [
+        rng.choices(TRAFFIC_STATUSES, weights=TRAFFIC_WEIGHTS)[0]
+        for _ in range(count - len(arc))
+    ]
+    successes = sum(1 for _, status, _ in arc if status < 400) + sum(
+        1 for status in traffic if status < 400
+    )
+    deficit = _success_floor(count) - successes
+    if deficit > 0:
+        _top_up_successes(rng, traffic, deficit)
+
     lines = [
         (status_code, _fill(rng, template), level)
-        for level, status_code, template in ARC[:count]
+        for level, status_code, template in arc
     ]
-    for _ in range(count - len(lines)):
-        status_code = rng.choices(TRAFFIC_STATUSES, weights=TRAFFIC_WEIGHTS)[0]
+    for status_code in traffic:
         template = rng.choice(TRAFFIC_MESSAGES[status_code])
         lines.append((status_code, _fill(rng, template), _level_for(status_code)))
 
