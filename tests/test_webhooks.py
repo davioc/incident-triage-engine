@@ -627,7 +627,11 @@ def test_an_event_without_an_id_deduplicates_on_the_body_digest():
 
 
 def test_unconfigured_source_is_refused_as_not_configured(monkeypatch):
+    # ``secret_for`` reads the environment first and falls back to the value
+    # pydantic resolved from ``.env`` at import time, so clearing only the
+    # environment leaves a configured checkout answering 403 instead of 503.
     monkeypatch.delenv("GITHUB_WEBHOOK_SECRET")
+    monkeypatch.setattr(settings, "GITHUB_WEBHOOK_SECRET", "")
     body = json.dumps(GITHUB_ISSUE_BODY).encode("utf-8")
     response = client.post(
         "/api/v1/webhooks/github", headers=github_headers(body), content=body
