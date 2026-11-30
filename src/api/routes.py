@@ -32,6 +32,7 @@ from src.engine import IncidentTriageEngine
 from src.llm_client import StructuredLogAnalyzer
 from src.sample_logs import SIZES, sample_text
 from src.schema import IncidentReport, SeverityLevel
+from src.webhooks import ingestion_state
 
 logger = logging.getLogger("incident-triage-engine.api")
 
@@ -330,6 +331,101 @@ async def set_analysis_mode(
     return JSONResponse(content=state)
 
 
+def _storage_facts() -> Dict[str, Any]:
+    """Storage facts, or a named failure when the configuration cannot be read.
+
+    ``storage_state`` normally answers with a dict; a database URL that cannot be
+    parsed raises, which is not the same fact as storage being disabled. A failed read
+    is reported as unreadable so the status dot goes slate rather than amber.
+    """
+    try:
+        return storage_state()
+    except (SQLAlchemyError, ValueError) as exc:
+        logger.warning("Storage state could not be read: %s", exc)
+        return {
+            "enabled": False,
+            "readable": False,
+            "reason": f"storage state could not be read: {exc}",
+        }
+
+
+def health_payload(host: str = "") -> Dict[str, Any]:
+    """
+    The facts the health endpoint reports, which both served pages also render.
+
+    Kept in one builder so the JSON contract, the dashboard dot and the ``/health``
+    page cannot disagree. ``status`` names the service, not the deployment: storage
+    disabled still answers requests, so it stays ``healthy`` here and reads as amber
+    on the dot, which is about the whole deployment.
+    """
+    storage = _storage_facts()
+    return {
+        "status": "healthy" if storage.get("readable", True) else "unknown",
+        "service": "incident-triage-engine",
+        "version": settings.VERSION,
+        "storage": storage,
+        "server": {
+            "hostname": socket.gethostname(),
+            "pid": os.getpid(),
+            # The address the client addressed this request to, echoed back so a
+            # request sent to `localhost:8000` shows which address it landed on.
+            "address": host,
+        },
+    }
+
+
+def status_dot_class(payload: Optional[Dict[str, Any]]) -> str:
+    """Classes for the header's status dot, derived from the health facts.
+
+    Disabled storage is degraded even though the service answers, because a
+    deployment that silently forgets its reports is not a healthy one. An unreadable
+    payload is slate and never pulses: the dot is reporting a fact, and an unknown
+    fact should not look alive.
+    """
+    if not payload or payload.get("status") == "unknown":
+        return DOT_UNKNOWN_CLASSES
+    if payload.get("status") != "healthy":
+        return DOT_DEGRADED_CLASSES
+    if not (payload.get("storage") or {}).get("enabled"):
+        return DOT_DEGRADED_CLASSES
+    return DOT_HEALTHY_CLASSES
+
+
+def _configured_note(flag: Optional[bool]) -> str:
+    """A webhook secret is either configured or it is not; the page says which."""
+    return "configured" if flag else "not configured"
+
+
+def page_context(host: str = "") -> Dict[str, str]:
+    """
+    Placeholder values substituted into the served pages.
+
+    The dashboard needs the badge and the dot; the ``/health`` page also names the
+    mode, the storage reason, the process that answered and whether each webhook
+    source can be verified. Everything comes from the same payload the JSON endpoint
+    returns, so a page never carries a copy of a fact the server already knows.
+    """
+    payload = health_payload(host)
+    storage = payload["storage"]
+    sources = {entry["source"]: entry["configured"] for entry in ingestion_state()}
+    reason = storage.get("reason") or (
+        f"storage is on {storage.get('backend')} table {storage.get('table')}"
+    )
+    return {
+        "VERSION": settings.VERSION,
+        "STATUS_DOT_CLASS": status_dot_class(payload),
+        "NAV_ACTIVE_CSS": NAV_ACTIVE_CSS,
+        "MODE": current_mode_state()["mode"],
+        "STORAGE_STATE": "enabled" if storage.get("enabled") else "disabled",
+        "STORAGE_REASON": _esc(reason),
+        "HOSTNAME": _esc(payload["server"]["hostname"]),
+        "PID": str(payload["server"]["pid"]),
+        "ADDRESS": _esc(payload["server"]["address"] or "unknown"),
+        "GITHUB_SECRET": _configured_note(sources.get("github")),
+        "LINEAR_SECRET": _configured_note(sources.get("linear")),
+    }
+
+
 @router.get("/api/v1/health", status_code=status.HTTP_200_OK)
 async def health_check(request: Request) -> Dict[str, Any]:
     """
@@ -343,19 +439,7 @@ async def health_check(request: Request) -> Dict[str, Any]:
     the container name inside the stack and the machine name otherwise, and the pid is
     unique per process, so the pair identifies the server without exposing credentials.
     """
-    return {
-        "status": "healthy",
-        "service": "incident-triage-engine",
-        "version": settings.VERSION,
-        "storage": storage_state(),
-        "server": {
-            "hostname": socket.gethostname(),
-            "pid": os.getpid(),
-            # The address the client addressed this request to, echoed back so a
-            # request sent to `localhost:8000` shows which address it landed on.
-            "address": request.headers.get("host", ""),
-        },
-    }
+    return health_payload(request.headers.get("host", ""))
 
 
 @router.get(
@@ -836,6 +920,94 @@ AMBER_LABEL_CLASSES = "text-amber-700 dark:text-amber-200"
 AMBER_TEXT_CLASSES = "text-amber-700 dark:text-amber-200"
 AMBER_FLAG_CLASSES = "text-amber-600 dark:text-amber-400"
 
+# Navigation pills are controls, so they carry the badge's fill and edge plus the theme
+# control's hover pair rather than inventing a second glass surface. The cluster sits
+# beside the title, where a reader's eye lands first, and is spelled larger than the
+# version badge and the theme control -- which stay at `text-xs` -- so the three views
+# read as the loudest thing in the header instead of as two more small chips. The
+# cluster lives inside the existing header: `#dashboard-grid` scrolls internally, so the
+# header never scrolls away and a sticky band would stack glass on glass for no gain.
+NAV_PILL_CLASSES = (
+    "inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg"
+    " bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15"
+    " border border-slate-900/10 dark:border-white/15"
+    " text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors"
+)
+
+# The current view is stated by `aria-current="page"`, which the server sets from the
+# route it served, so one rule states the active state rather than the markup carrying a
+# swapped class set. Frosted rather than saturated: navigation is not the primary action,
+# so the current pill deepens the tint and takes the pressed chip's indigo edge without
+# becoming a button. Substituted into both templates so the pages cannot drift apart.
+NAV_ACTIVE_CSS = (
+    '.nav-pill[aria-current="page"] {'
+    " background-color: rgb(15 23 42 / 0.10);"
+    " border-color: rgb(79 70 229 / 0.35);"
+    " color: rgb(30 41 59);"
+    " box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);"
+    " }"
+    ' .dark .nav-pill[aria-current="page"] {'
+    " background-color: rgb(255 255 255 / 0.14);"
+    " border-color: rgb(255 255 255 / 0.24);"
+    " color: rgb(226 232 240);"
+    " }"
+)
+
+# One dot, coloured from the health facts instead of hard-coded in the template: emerald
+# when the deployment answers and keeps its reports, amber when something is off --
+# disabled storage counts as degraded -- and slate when the facts could not be read at
+# all. Pulse is reserved for healthy, so motion means live rather than decorative.
+DOT_HEALTHY_CLASSES = "bg-emerald-500 animate-pulse"
+DOT_DEGRADED_CLASSES = "bg-amber-500"
+DOT_UNKNOWN_CLASSES = "bg-slate-400 dark:bg-slate-500"
+
+# Method tags on the API reference page. Each is a tinted pill in the same shape as the
+# severity chips, with a hue that says what the verb does: reading is sky, writing is the
+# indigo the rest of the page uses for actions, and removing is rose.
+API_METHOD_CLASSES = {
+    "GET": "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/25",
+    "POST": "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/25",
+    "PUT": "bg-amber-500/15 text-amber-700 dark:text-amber-200 border-amber-500/25",
+    "PATCH": "bg-amber-500/15 text-amber-700 dark:text-amber-200 border-amber-500/25",
+    "DELETE": "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/25",
+}
+
+# Verbs in the order a reader scans a contract: read first, then write, then remove.
+METHOD_ORDER = {"GET": 0, "POST": 1, "PUT": 2, "PATCH": 3, "DELETE": 4}
+
+
+def render_api_reference(paths: Dict[str, Any]) -> str:
+    """One row per documented operation, for the glass API reference page.
+
+    Only ``/api/v1`` is listed: the served pages are surfaces, not part of the contract,
+    and listing them would put two kinds of thing in one list. The summary is whatever the
+    endpoint's own docstring says, so this page cannot describe behaviour the code changed.
+    """
+    rows: List[str] = []
+    for path, operations in sorted(paths.items()):
+        if not path.startswith("/api/v1"):
+            continue
+        for verb in sorted(
+            operations, key=lambda name: METHOD_ORDER.get(name.upper(), 9)
+        ):
+            # The schema keys operations in lower case; a contract reads as upper case.
+            method = verb.upper()
+            summary = _esc(operations[verb].get("summary") or "No summary documented")
+            rows.append(
+                '<div class="flex items-start justify-between gap-3 py-2 text-xs">'
+                '<span class="flex items-center gap-2 min-w-0">'
+                f'<span class="px-1.5 py-0.5 rounded border text-[10px] font-medium '
+                f'{API_METHOD_CLASSES.get(method, NEUTRAL_PILL_CLASSES)} shrink-0">'
+                f"{method}</span>"
+                '<span class="font-mono text-slate-800 dark:text-slate-100 truncate">'
+                f"{_esc(path)}</span></span>"
+                f'<span class="text-right {TEXT_META_CLASSES}">{summary}</span></div>'
+            )
+
+    return "".join(rows) or (
+        f'<p class="text-xs {TEXT_META_CLASSES}">No documented operations yet.</p>'
+    )
+
 
 def _stamp(value: Any) -> str:
     """Short timestamp for the recent-reports list; the database stores UTC."""
@@ -857,6 +1029,9 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         reason = _esc(
             payload["storage"].get("reason") or "report storage is unavailable"
         )
+        # The reason is a sentence, so it takes the page's body voice. Mono is reserved
+        # for metrics, timestamps and ids, and a sentence set in mono reads as a value
+        # someone should copy rather than as a state to notice.
         return (
             '<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 flex '
             "items-center justify-between gap-3 "
@@ -864,7 +1039,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
             f" {GLASS_SHADOW_CLASSES}>"
             f'<span class="text-xs uppercase tracking-wider {AMBER_LABEL_CLASSES}">'
             "No report history</span>"
-            f'<span class="text-xs font-mono {AMBER_TEXT_CLASSES} break-all">'
+            f'<span class="text-xs {AMBER_TEXT_CLASSES} break-all">'
             f"Not stored: {reason}</span></div>"
         )
 

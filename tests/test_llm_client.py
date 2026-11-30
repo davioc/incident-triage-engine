@@ -64,7 +64,7 @@ def test_analyze_logs_valid_response(mock_openai_class, mock_openai_response):
     mock_openai_class.return_value = mock_client_instance
 
     # Initialize analyzer with a dummy API key
-    analyzer = StructuredLogAnalyzer(api_key="sk-dummy-test-key")
+    analyzer = StructuredLogAnalyzer(api_key="sk-dummy-test-key", mode="openai")
 
     sample_log = "[2026-09-04 18:00:00] ERROR auth-service DB connection timeout"
     report = analyzer.analyze_logs(sample_log)
@@ -96,7 +96,7 @@ def test_analyze_logs_validation_error(mock_openai_class):
     mock_client_instance.chat.completions.create.return_value = mock_response
     mock_openai_class.return_value = mock_client_instance
 
-    analyzer = StructuredLogAnalyzer(api_key="sk-dummy-test-key")
+    analyzer = StructuredLogAnalyzer(api_key="sk-dummy-test-key", mode="openai")
 
     with pytest.raises(ValueError, match="Failed to validate LLM output"):
         analyzer.analyze_logs("some random log line")

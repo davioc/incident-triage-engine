@@ -5,14 +5,19 @@ only thing to check here is the substitution the HTML file relies on.
 """
 
 import re
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from src.api.routes import (
     AMBER_FLAG_CLASSES,
     CONTROL_SIZE_CLASSES,
     CTA_CLASSES,
+    DOT_DEGRADED_CLASSES,
+    DOT_HEALTHY_CLASSES,
     GLASS_PANEL_CLASSES,
     GLASS_RULE_CLASSES,
+    NAV_ACTIVE_CSS,
+    NAV_PILL_CLASSES,
     TEXT_EYEBROW_CLASSES,
     render_triage_html,
 )
@@ -399,3 +404,113 @@ def test_no_scrollable_surface_fades_its_own_end():
     html = client.get("/").text
     assert "mask-image" not in html
     assert "my-auto" in html
+
+
+def test_header_nav_links_all_three_views(nav_block):
+    """The cluster reaches the dashboard, the health page and the API docs from inside
+    the header, so a reader does not have to type an address to move around. It sits
+    between the title and the meta group rather than in a band of its own."""
+    html = client.get("/").text
+    cluster = nav_block(html)
+    assert 'href="/"' in cluster
+    assert 'href="/health"' in cluster
+    assert 'href="/docs"' in cluster
+    assert html.index('id="header-nav"') < html.index('id="header-nav-cluster"')
+    assert html.index('id="header-nav-cluster"') < html.index('id="dashboard-grid"')
+
+
+def test_header_nav_marks_exactly_one_current_view(nav_block):
+    """One view is current per page. A cluster marking two views, or none, reads as a
+    control that does not know where the reader is. The count is taken inside the
+    cluster: the rule that reads the attribute names it twice, once per theme."""
+    html = client.get("/").text
+    cluster = nav_block(html)
+    assert cluster.count('aria-current="page"') == 1
+    current = _line_containing(cluster, 'aria-current="page"')
+    assert current.strip().startswith("<a")
+    assert 'href="/"' in current
+    assert "Dashboard" in current
+
+
+def test_nav_pills_are_controls_and_add_no_new_surface(nav_block):
+    """Pills carry the badge's fill and edge plus the theme control's hover pair, which
+    is the control token set DESIGN.md requires at every site. A second glass fill in
+    the header would stack translucent surfaces and read as a floating pill."""
+    cluster = nav_block(client.get("/").text)
+    assert NAV_PILL_CLASSES in cluster
+    assert cluster.count("nav-pill") == 3
+    assert "transition-colors" in cluster
+    assert "bg-white/25" not in cluster
+    assert "bg-indigo-600" not in cluster
+
+
+def test_the_current_view_is_stated_by_aria_current(nav_block):
+    """The active state is one CSS rule keyed on `aria-current="page"`, substituted from
+    `NAV_ACTIVE_CSS` so both served pages state it identically. The markup carries one
+    pill definition, so a swap to a second class set would be a second source of truth.
+    """
+    html = client.get("/").text
+    assert NAV_ACTIVE_CSS in html
+    assert "{{NAV_ACTIVE_CSS}}" not in html
+    assert '.nav-pill[aria-current="page"]' in html
+    assert "transition-colors" in nav_block(html)
+
+
+def test_navigation_sits_beside_the_title(nav_block):
+    """The eye lands on the title first, so the views sit right of it instead of in the
+    far-right corner. The endpoint line moved under the title -- same voice as the burst
+    picker's info line -- so the corner holds only the version badge and the theme
+    control, and nothing has to disappear on a narrow viewport."""
+    html = client.get("/").text
+    assert html.index("Incident Triage Engine") < html.index("Target:")
+    assert html.index("Target:") < html.index('id="header-nav-cluster"')
+    assert html.index('id="header-nav-cluster"') < html.index('id="theme-toggle"')
+    assert "hidden sm:" not in html
+
+
+def test_the_nav_pills_are_louder_than_the_badge_and_the_theme_control(nav_block):
+    """Three views are the page's primary navigation; a version number and a theme
+    preference are secondary. Spelled at the control size (`text-sm`, `px-3 py-1.5`)
+    against the secondary group's `text-xs`, the cluster stops reading as two more small
+    chips beside them."""
+    assert "text-sm" in NAV_PILL_CLASSES
+    assert "px-3 py-1.5" in NAV_PILL_CLASSES
+    assert "font-medium" in NAV_PILL_CLASSES
+
+    cluster = nav_block(client.get("/").text)
+    assert "text-xs" not in cluster
+    assert 'aria-label="Views"' in cluster
+    assert "text-xs" in _line_containing(client.get("/").text, "gap-x-3 gap-y-2")
+
+
+def test_the_decorative_dot_by_the_title_is_gone(nav_block, dot_classes):
+    """The dot beside the title pulsed whatever the server's state was, so it decorated
+    rather than reported. Exactly one dot remains, on the *Health* pill, and the template
+    holds no colour for it: the class is substituted from the health facts."""
+    template = (
+        Path(__file__).resolve().parent.parent / "src" / "web" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert "{{STATUS_DOT_CLASS}}" in template
+    assert "bg-emerald-500" not in template
+
+    html = client.get("/").text
+    assert nav_block(html).count("rounded-full") == 1
+    assert "rounded-full" not in _line_containing(html, "Incident Triage Engine")
+    assert dot_classes(html) in nav_block(html)
+
+
+def test_status_dot_follows_the_storage_state(dot_classes):
+    """With storage off the deployment is degraded even though it answers, so the dot is
+    amber and still, and no pulse: motion is reserved for a deployment that stores.
+    The template cannot say emerald by hand, which is what the previous header dot did
+    regardless of configuration."""
+    assert dot_classes(client.get("/").text) == DOT_DEGRADED_CLASSES
+
+
+def test_status_dot_pulses_only_when_the_deployment_stores(
+    dot_classes, configured_storage
+):
+    """Enabled storage turns the dot emerald and gives it the pulse, because pulse means
+    live: a deployment that answers and keeps its reports is the only one worth pulsing.
+    """
+    assert dot_classes(client.get("/").text) == DOT_HEALTHY_CLASSES

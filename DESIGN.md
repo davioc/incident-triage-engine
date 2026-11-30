@@ -234,6 +234,65 @@ The faint radial wash that used to sit behind the grid is gone: it existed to gi
 blur something to work on, and with it the page looked tinted rather than glass. The
 background is the plain canvas from the baseline.
 
+## Navigation and the status dot
+
+The header carries the navigation itself. The eye lands on the title first, so the three
+pills sit immediately right of it rather than in the far-right corner, where the version
+badge and the theme control already live; a cluster in that corner reads as two more small
+chips next to them and crowds the row as the viewport narrows. The grid scrolls internally
+(`#dashboard-grid` is `overflow-y-auto`), so the header never scrolls away and a sticky band
+or a floating pill would add nothing a reader can see — it would only stack a second
+translucent surface on the first. The cluster lives inside `#header-nav`, and `/`, `/health`
+and `/docs` are the three views it reaches.
+
+- Navigation is the louder thing in the header. The pills take the control size
+  (`text-sm font-medium`, `px-3 py-1.5 rounded-lg`); the version badge and the theme
+  control stay in the `text-xs` secondary group, because a version number and a theme
+  preference are not where a reader wants to go.
+- Nothing is hidden below a breakpoint. The endpoint line (`Target:` on the dashboard,
+  `Source:` on the health page, `Schema:` on the reference page) is copy about the product,
+  so it sits under the title in the same voice as the burst picker's info line
+  (`text-[10px] … font-mono`) instead of being dropped on a narrow viewport, and the
+  hairlines that used to separate the right-hand items are gone: the groups now separate
+  themselves.
+
+- Pills are controls: `NAV_PILL_CLASSES` is `NEUTRAL_PILL_CLASSES`' fill and edge
+  (`bg-slate-900/5`, `dark:bg-white/10`, `border border-slate-900/10`,
+  `dark:border-white/15`) plus the theme control's hover pair (`hover:bg-slate-900/10`,
+  `dark:hover:bg-white/15`) and `transition-colors`. A pill never invents a new glass
+  surface, and it never takes the saturated CTA fill: navigation is not the primary
+  action of the page.
+- The current view is stated by `aria-current="page"`, which the server sets from the
+  route it served. One rule keyed on that attribute states the active state — the frosted
+  fill plus the pressed chip's indigo edge, without becoming a button — and all three
+  templates receive it from `NAV_ACTIVE_CSS`, so the dashboard, `/health` and `/docs`
+  cannot drift apart. The markup holds one pill definition rather than a swapped class
+  set, and the only thing that changes between visits is colour: no motion library, no
+  sliding indicator.
+- One dot, on the *Health* pill, because that is where a reader looks for status. It is
+  substituted from `{{STATUS_DOT_CLASS}}`, which `status_dot_class` derives from the health
+  payload; the template carries no colour of its own. The pulsing dot that used to sit
+  beside the title reported nothing — it pulsed whether anything was wrong or not.
+- Three colours, one meaning each: emerald (`bg-emerald-500`) when the process answers
+  *and* stores its reports, amber (`bg-amber-500`) when something is off, slate
+  (`bg-slate-400 dark:bg-slate-500`) when the facts could not be read at all. Disabled
+  storage counts as degraded, so a development run with no `DATABASE_URL` shows amber:
+  triage still answers, but nothing is kept. `animate-pulse` is applied only in the
+  emerald case, so motion means live rather than decorated, and an unknown fact never
+  pretends to be alive.
+- `/health` renders the same payload the JSON endpoint returns — mode, storage state and
+  reason, hostname/pid/address, and whether each webhook source has a secret — through
+  `page_context`, so a page never carries a copy of a fact the server already knows. It
+  shares the theme key with the dashboard, so a theme chosen on either page carries to the
+  other.
+- `/docs` lists this application's own operations, read from `app.openapi()` when the page
+  is served — verb tag, mono path, the endpoint's docstring as summary — so the reference
+  cannot describe an endpoint the code no longer has, and `/api/v1` only: served pages are
+  surfaces, not contract. The interactive console moved to `/swagger`, because Swagger UI
+  ships its own page and palette and carries no navigation back; the glass page is the
+  surface that links to the console, to `/openapi.json`, and home to *Dashboard* and
+  *Health*. Redoc is off — two consoles for one contract is a second place to get lost.
+
 ## Type scale and faces
 
 Three faces, loaded from Google Fonts with `display=swap` and configured as the Tailwind
@@ -329,8 +388,10 @@ does not scroll.
 ## Sections worth finding in the console
 
 The page names its major parts so an inspector can jump straight to one: `#header-nav`,
-`#dashboard-grid`, `#ingestion-column`, `#analysis-column`, `#action-row`,
-`#triage-results`, `#storage-status` and `#mode-control`.
+`#header-nav-cluster`, `#dashboard-grid`, `#ingestion-column`, `#analysis-column`,
+`#action-row`, `#triage-results`, `#storage-status` and `#mode-control`. The health page
+names `#health-panel` and the reference page `#api-reference-panel` for the same reason,
+and all three name the theme control `#theme-toggle`.
 
 `#triage-results` is canvas, not a bordered slot: `bg-slate-50` in light and
 `dark:bg-slate-950`, no border at all (the dashed outline read as a field waiting to be

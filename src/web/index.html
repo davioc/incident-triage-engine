@@ -134,6 +134,15 @@
         .dark .glass-scroll::-webkit-scrollbar-thumb:hover {
             background-color: rgba(129, 140, 248, 0.70);     /* indigo-400 */
         }
+
+        /* Nav pills live inside the header rather than in a second band below it: the
+           grid scrolls internally (`#dashboard-grid`), so the header never scrolls away
+           and a sticky pill would stack glass on glass. They are controls, so they carry
+           the version badge's fill and edge plus the theme control's hover pair. The
+           current view is stated once by `aria-current="page"`, which the server sets
+           from the route it served, so the markup holds one pill definition instead of a
+           swapped class set and only the colour changes. */
+        {{NAV_ACTIVE_CSS}}
     </style>
 </head>
 <body class="h-full flex flex-col font-sans antialiased" hx-ext="json-enc">
@@ -141,14 +150,37 @@
     <!-- Top Navigation. Header, input column and output column are one material: the same
          fill, saturate, sheen, edge and shadow spelled in `GLASS_PANEL_CLASSES`, so the
          three surfaces agree in dark as well as in light. -->
-    <header id="header-nav" class="bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] px-6 py-4 flex items-center justify-between">
-        <div class="flex items-center space-x-3">
-            <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-            <h1 class="text-xl bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Incident Triage Engine</h1>
+    <header id="header-nav" class="bg-white/25 dark:bg-white/10 backdrop-saturate-150 backdrop-blur-sm bg-linear-to-br from-white/50 to-transparent dark:from-white/10 dark:to-transparent border border-white/80 dark:border-white/15 inset-shadow-sm inset-shadow-white/90 shadow-[0_8px_32px_0_rgba(31,38,135,0.12)] dark:inset-shadow-sm dark:inset-shadow-white/25 dark:shadow-[0_12px_32px_-12px_rgba(2,6,23,0.75)] px-6 py-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <!-- The name, what it answers, and the three views beside it: the eye lands on
+             the title first, so navigation sits next to it rather than in the far right
+             corner where the version badge and the theme control live. -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="flex flex-col">
+                <h1 class="text-xl bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Incident Triage Engine</h1>
+                <!-- The endpoint is a detail worth keeping, but it is copy about the
+                     product, not a control. It sits under the title in the same voice as
+                     the line above the burst chips, so it never disappears on a narrow
+                     viewport and never crowds the badge. -->
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-1">
+                    Target: <code class="text-indigo-600 dark:text-indigo-300">/api/v1/triage</code>
+                </p>
+            </div>
+            <!-- Nav cluster: three views spelled as controls, larger than the badge and
+                 the theme control so they read as the page's primary navigation. The dot
+                 sits on *Health*, where a reader looks for status, and takes
+                 {{STATUS_DOT_CLASS}} that `page_context` derives from the health facts —
+                 emerald when the deployment answers and stores, amber when storage is
+                 off, slate when the facts could not be read. The dot next to the title is
+                 gone: it pulsed whether anything was wrong or not. -->
+            <nav id="header-nav-cluster" class="flex items-center space-x-1.5" aria-label="Views">
+                <a href="/" class="nav-pill inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors" aria-current="page">Dashboard</a>
+                <a href="/health" class="nav-pill inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors"><span class="inline-block w-2 h-2 rounded-full {{STATUS_DOT_CLASS}}"></span><span>Health</span></a>
+                <a href="/docs" class="nav-pill inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors">Docs</a>
+            </nav>
         </div>
-        <div class="flex items-center space-x-4 text-xs text-slate-500 dark:text-slate-400">
-            <span>Target: <code class="text-indigo-600 dark:text-indigo-300 font-mono">/api/v1/triage</code></span>
-            <span class="inline-block w-px h-4 bg-slate-200 dark:bg-slate-800"></span>
+        <!-- Secondary header content: a metric and a preference, both quiet, both still
+             reachable at every width. -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
             <!-- Version comes from src/config.py Settings.VERSION -->
             <span class="bg-slate-900/5 text-slate-700 px-2 py-1 rounded border border-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:border-white/15 font-mono">v{{VERSION}}</span>
             <!-- Theme control. Light and dark are a choice rather than a fixed surface, so
