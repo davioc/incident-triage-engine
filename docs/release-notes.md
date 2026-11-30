@@ -6,6 +6,11 @@ effect is left out rather than padded.
 
 ## Unreleased
 
+- **Fix:** a sample burst loaded from a size chip no longer reads as a total outage. A fresh
+  draw could come out with almost every request failing, so the incident looked like the whole
+  environment had gone down rather than one fault inside ordinary traffic. A fixed share of the
+  burst's requests now answer successfully whatever the draw produced, chosen at random among
+  ordinary traffic, so the incident stays as dense as the draw made it.
 - **Documentation:** the README opens with what the service does in three lines and names
   who it serves, and puts the setup steps, the Docker notes and the self-signed webhook
   curls in blocks that stay closed until you open them. Its screenshot is drawn from a
