@@ -69,12 +69,21 @@ def test_dashboard_keeps_the_triage_controls():
 
 
 def test_dashboard_wires_the_stored_report_notice():
-    """The notice fills itself from /api/v1/reports/summary on load and after a triage,
-    so the page must carry the hook rather than a hardcoded count."""
+    """The notice fills itself from /api/v1/reports/summary on load and again after a
+    triage, so the page must carry the hook rather than a hardcoded count.
+
+    The refresh is a request htmx can actually make. The notice swaps itself with
+    outerHTML, and htmx installs triggers on the element it swapped out rather than on
+    the one that came back, so a custom event fired on the notice after a swap reaches
+    nothing and the count sits at whatever the page load wrote.
+    """
     html = client.get("/").text
     assert 'id="storage-status"' in html
     assert 'hx-get="/api/v1/reports/summary"' in html
-    assert "storage-refresh" in html
+    assert 'hx-trigger="load"' in html
+    assert "storage-refresh" not in html
+    assert "htmx.ajax" in html
+    assert "#storage-status" in html
 
 
 def test_dashboard_offers_the_sizes_the_endpoint_serves():

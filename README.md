@@ -244,6 +244,9 @@ that cannot be reached never changes the analysis — the report still comes bac
 `metadata.storage.stored` is `false` alongside the error.
 
 - `GET /api/v1/reports?limit=50&severity=HIGH` — newest first, short form
+- `GET /api/v1/reports/summary?limit=20` — counts, degraded count and up to `limit` newest
+  rows (default 20, 1–20). A dashboard request gets the HTML notice instead of JSON; the
+  notice shows about ten rows and scrolls the rest
 - `GET /api/v1/reports/{id}` — the validated report plus provenance (mode, model,
   degraded reason, raw log, unparseable line count)
 - `DELETE /api/v1/reports/{id}` — drop one report

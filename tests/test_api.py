@@ -606,6 +606,60 @@ def test_summary_fragment_says_nothing_is_stored_yet(storage):
     assert "Nothing stored yet" in fragment.text
 
 
+def test_the_notice_is_an_inset_block_not_a_second_layer_of_glass(storage):
+    """The notice lives inside a glass column. Repeating the column's fill stacks two
+    `dark:bg-white/10` layers into a box lighter than the column itself, and the small
+    mono lines on its rows go unread — so the notice sinks instead of lifting."""
+    save_report(
+        {
+            "incident_report": {
+                **stub_triage_result()["incident_report"],
+                "incident_id": "INC-inset",
+            },
+            "metadata": {"analysis_mode": "mock", "model": None},
+        }
+    )
+    fragment = client.get("/api/v1/reports/summary", headers=DASHBOARD_HEADERS)
+    assert "dark:bg-slate-950/60" in fragment.text
+    assert "dark:bg-white/10" not in fragment.text
+    assert "dark:from-white/10" not in fragment.text
+    assert "inset-shadow" not in fragment.text
+
+
+def test_the_disabled_notice_stays_darker_than_its_column():
+    """The amber tint is the notice's own color, but laid over glass at 15% it still
+    lifts the block above the surface it sits on."""
+    fragment = client.get("/api/v1/reports/summary", headers=DASHBOARD_HEADERS)
+    assert "dark:bg-amber-500/10" in fragment.text
+    assert "dark:bg-white/10" not in fragment.text
+    assert "shadow-[0_12px_32px" not in fragment.text
+
+
+def test_the_recent_list_is_capped_and_scrolls(storage):
+    """A busy database has to leave the report area where it is: the list carries more
+    rows than it shows, and the extra ones come in by scrolling."""
+    for index in range(25):
+        save_report(
+            {
+                "incident_report": {
+                    **stub_triage_result()["incident_report"],
+                    "incident_id": f"INC-bulk-{index}",
+                },
+                "metadata": {"analysis_mode": "mock", "model": None},
+            }
+        )
+
+    body = client.get("/api/v1/reports/summary").json()
+    assert body["total"] == 25
+    assert len(body["reports"]) == 20
+
+    fragment = client.get("/api/v1/reports/summary", headers=DASHBOARD_HEADERS)
+    assert "max-h-60" in fragment.text
+    assert "glass-scroll" in fragment.text
+    row = '<div class="flex items-center justify-between gap-3 py-1 text-xs">'
+    assert fragment.text.count(row) == 20
+
+
 def test_summary_reports_an_unreachable_database():
     """Configured but unusable storage is a failure, so it does keep 503."""
     original = settings.DATABASE_URL
