@@ -16,6 +16,11 @@ schema-validated `IncidentReport`, so anything downstream can depend on its shap
 - **Postmortems.** With a database configured the report is written there, so the record
   quoted a week later is the one the dashboard showed at 02:00.
 
+**Run it once.** `docker compose up`, then open <http://localhost:8000>, pick a sample size
+and press **Analyze & Triage Payload**. The stack defaults to `mock`, so that first analysis
+needs no key and no model; the fuller setup, including the path without Docker, is under
+*Quickstart*.
+
 ![CI](https://github.com/davioc/incident-triage-engine/actions/workflows/main.yml/badge.svg)
 
 ![SRE Triage Dashboard](docs/images/dashboard-ui-ver1.7.0.png)
