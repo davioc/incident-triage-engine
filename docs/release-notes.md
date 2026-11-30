@@ -11,6 +11,9 @@ effect is left out rather than padded.
   environment had gone down rather than one fault inside ordinary traffic. A fixed share of the
   burst's requests now answer successfully whatever the draw produced, chosen at random among
   ordinary traffic, so the incident stays as dense as the draw made it.
+- **Fix:** the main action reads *Analyze Payload*, and the report footer reads *Pipeline
+  reads:*. The button named both steps it performs although a press asks for analysis, with
+  the recommendation arriving beside it; the footer's rows already name what they hold.
 - **Documentation:** the README opens with what the service does in three lines and names
   who it serves, and puts the setup steps, the Docker notes and the self-signed webhook
   curls in blocks that stay closed until you open them. Its screenshot is drawn from a

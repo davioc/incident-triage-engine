@@ -17,7 +17,7 @@ schema-validated `IncidentReport`, so anything downstream can depend on its shap
   quoted a week later is the one the dashboard showed at 02:00.
 
 **Run it once.** `docker compose up`, then open <http://localhost:8000>, pick a sample size
-and press **Analyze & Triage Payload**. The stack defaults to `mock`, so that first analysis
+and press **Analyze Payload**. The stack defaults to `mock`, so that first analysis
 needs no key and no model; the fuller setup, including the path without Docker, is under
 *Quickstart*.
 
