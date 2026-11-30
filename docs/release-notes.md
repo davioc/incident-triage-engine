@@ -1,0 +1,96 @@
+# Release notes
+
+One section per release, newest first. Each says what changed for someone using the
+service, grouped as Feature, Fix and Breaking change. Anything with no user-visible
+effect is left out rather than padded.
+
+## Unreleased
+
+- **Documentation:** the README opens with what the service does in three lines and names
+  who it serves, and puts the setup steps, the Docker notes and the self-signed webhook
+  curls in blocks that stay closed until you open them. Its screenshot is drawn from a
+  running server and named after the release it shows.
+
+## 1.7.0 — November 30, 2026
+
+- **Feature:** the stored-report notice is its own inset surface inside the metrics column.
+  It gives the count, how many reports are degraded, and the newest reports; roughly ten
+  rows show and older ones come into view by scrolling, so a busy database no longer pushes
+  the report down the page.
+- **Fix:** counts and rows update after a successful *Analyze & Triage Payload*, newest
+  first. Row text regains contrast against the inset fill in dark mode.
+
+Screenshot: `docs/images/dashboard-ui-ver1.7.0.png`
+
+## 1.6.0 — November 30, 2026
+
+- **Fix:** long bursts no longer come back with an empty anomaly list. When a small model
+  reports fewer anomalies than the log contains, the engine fills the gap from the lines it
+  already read, and the report says which anomalies came from the model and which were
+  filled in.
+
+Screenshot: `docs/images/dashboard-ui-ver1.6.0.png`
+
+## 1.5.0 — November 30, 2026
+
+- **Feature:** the header navigates between *Dashboard*, *Health* and *Docs*, and *Health*
+  states what is true right now — version, active backend, storage, and the process that
+  answered — instead of those facts sitting on the triage page.
+- **Fix:** signed tracker events are read in the shape the sender actually posts, so a
+  Linear issue triages itself rather than being refused.
+- **Fix:** dashboard and API copy is United States English throughout.
+
+## 1.4.1 — November 29, 2026
+
+- **Fix:** scrollbars inside glass panels take the same treatment as the panel around them,
+  in light and dark, instead of the browser default.
+
+## 1.4.0 — November 29, 2026
+
+- **Feature:** triage accepts signed events from GitHub and Linear. Give a source its secret
+  and its events become reports without anyone pasting a log; a source with no secret is
+  refused with a reason, and adding one later needs no rebuild.
+
+## 1.3.0 — November 29, 2026
+
+- **Feature:** one glass material covers panels, controls and pills in both themes, with a
+  single type scale across the page.
+- **Fix:** a long report is no longer clipped; the whole analysis is reachable.
+
+## 1.2.0 — November 23–29, 2026
+
+- **Feature:** reports are stored when you point the service at a database. With no database
+  configured the report endpoints say they are unavailable and why, an unreachable database
+  never changes the analysis, and every response says whether the row landed.
+- **Feature:** a provenance footer under each report names the backend that answered, the
+  lines it read, how many error lines never reached it, and whether the report was stored.
+- **Feature:** the dashboard shows what storage holds, and `/api/v1/health` names the process
+  that answered, which tells the container apart from a dev server on the same port.
+- **Feature:** three sample burst sizes load into the input pane, drawn fresh per request.
+- **Fix:** a sample burst loads in lines the parser accepts.
+- **For contributors:** issue templates and contributor notes, and the pull-request
+  description format pinned; the pipeline decision record now describes what this repository
+  does.
+
+Screenshot: `docs/images/dashboard-ui-ver1.1.0.png` covers the interface of this window.
+
+## 1.1.0 — November 22, 2026
+
+- **Feature:** the analysis backend switches at runtime from the dashboard — mock, Ollama
+  with Llama 3.2, or a hosted API — without editing the environment or restarting. Switching
+  to a hosted backend with no key is refused and leaves the current backend in place.
+
+## 1.0.0 — September to November 20, 2026
+
+- **Feature:** paste a log burst and get a schema-validated incident report — severity,
+  affected services, the anomaly lines that carry it, and actions grounded in your own
+  runbook — on a dashboard that renders the analysis server-side.
+- **Feature:** the same pipeline runs from the command line on a JSON-lines log file, and one
+  compose command brings the whole stack up: dashboard and API, the database, and an optional
+  local-model container.
+- **Fix:** a triage that fails says so instead of returning an empty report, and duplicated
+  endpoints collapsed into one surface.
+- **Breaking:** the project is named Incident Triage Engine. Image and container names change,
+  so a stack brought up under the earlier name must be rebuilt.
+
+Screenshot: `docs/images/dashboard-ui-ver1.0.0.png`
