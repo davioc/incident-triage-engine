@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 from openai import APIConnectionError, APIStatusError
-from src.llm_client import StructuredLogAnalyzer
+from src.llm_client import REPORT_TOOL_NAME, StructuredLogAnalyzer
 from src.schema import IncidentReport, SeverityLevel
 
 
@@ -270,3 +270,63 @@ def test_missing_model_404_names_the_fix_in_the_degraded_reason(mock_openai_clas
     assert report.requires_escalation is False
     assert "ollama pull llama3.2" in analyzer.degraded_reason
     assert "http://localhost:11434/v1" in analyzer.degraded_reason
+
+
+def _report_payload() -> str:
+    return json.dumps(
+        {
+            "incident_id": "INC-2026-004",
+            "title": "Pool exhaustion",
+            "severity": "HIGH",
+            "summary": "The connection pool saturated and the upstream reset.",
+            "affected_services": ["checkout-service"],
+            "anomalies": [],
+            "recommended_actions": ["Raise the pool limit"],
+            "requires_escalation": True,
+        }
+    )
+
+
+@patch("src.llm_client.OpenAI")
+def test_ollama_prompt_asks_for_both_lists(mock_openai_class):
+    """llama3.2 answers a 60-line or 600-line stream with the summary, severity and
+    service list filled and the anomaly array empty, which validates and reads as a clean
+    incident. Asking for both lists by name is what made it fill them, so the instruction
+    states them explicitly."""
+    mock_client_instance = MagicMock()
+    mock_client_instance.chat.completions.create.return_value = _text_response(
+        _report_payload()
+    )
+    mock_openai_class.return_value = mock_client_instance
+
+    StructuredLogAnalyzer(mode="ollama", model="llama3.2").analyze_logs(
+        "[ERROR] status=500 host=checkout-service pool exhausted"
+    )
+
+    prompt = mock_client_instance.chat.completions.create.call_args.kwargs["messages"][
+        0
+    ]["content"]
+    assert "In affected_services, name every service" in prompt
+    assert "In anomalies, list up to five distinct failures" in prompt
+    assert "Neither list may be empty when the stream contains error lines" in prompt
+
+
+@patch("src.llm_client.OpenAI")
+def test_openai_prompt_carries_the_same_instruction(mock_openai_class):
+    """Both backends read one instruction, so a report is asked for the same way whether
+    it arrives through the schema or through a tool call."""
+    mock_client_instance = MagicMock()
+    mock_client_instance.chat.completions.create.return_value = _text_response(
+        _report_payload()
+    )
+    mock_openai_class.return_value = mock_client_instance
+
+    StructuredLogAnalyzer(api_key="sk-dummy-test-key", mode="openai").analyze_logs(
+        "[ERROR] status=500 host=checkout-service pool exhausted"
+    )
+
+    kwargs = mock_client_instance.chat.completions.create.call_args.kwargs
+    prompt = kwargs["messages"][0]["content"]
+    assert "In affected_services, name every service" in prompt
+    assert "In anomalies, list up to five distinct failures" in prompt
+    assert kwargs["tool_choice"]["function"]["name"] == REPORT_TOOL_NAME

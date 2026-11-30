@@ -4,13 +4,52 @@ analysis, and alert payload formatting.
 """
 
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from src.log_parser import parse_log_line
 from src.llm_client import StructuredLogAnalyzer
-from src.schema import IncidentReport, SeverityLevel
+from src.schema import IncidentReport, LogAnomaly, SeverityLevel
 
 logger = logging.getLogger("incident-triage-engine.engine")
+
+# Rows the pipeline can write itself when a model answers with everything filled
+# except the failure list. Stage 1 already holds the filtered lines, so these carry
+# the real log lines and are labeled as pipeline rows, never as model output.
+ANOMALY_BACKFILL_LIMIT = 5
+UNATTRIBUTED_SERVICE = "unattributed"
+
+# Keys that name a system component. Parameter keys such as `attempt`, `path` and
+# `max_pool_size` describe a request rather than a service, so they are not a valid
+# attribution and would put a parameter name where a service name belongs.
+SERVICE_KEYS = ("host", "container", "pod", "service", "svc", "upstream")
+
+
+def service_from_message(message: str) -> str:
+    """The component a log line names, read from the keys that carry a host.
+
+    Returns `UNATTRIBUTED_SERVICE` rather than guessing: a line that names no component
+    says so instead of inventing one out of a parameter token.
+    """
+    for part in message.split():
+        key, separator, value = part.partition("=")
+        if not separator:
+            continue
+        candidate = value.strip().strip("\"'")
+        if key.lower() in SERVICE_KEYS and candidate:
+            return candidate.split(":")[0]
+    return UNATTRIBUTED_SERVICE
+
+
+def anomaly_from_entry(entry: Dict[str, Any], line: str) -> LogAnomaly:
+    """A pipeline row for one filtered log line: the line is quoted, not paraphrased."""
+    status = entry.get("status", 0)
+    return LogAnomaly(
+        timestamp=entry.get("timestamp", "unknown"),
+        service_name=service_from_message(entry.get("message", "")),
+        error_code=str(status) if status >= 400 else entry.get("level", "ERR"),
+        message=entry.get("message", "")[:200],
+        raw_log_line=line,
+    )
 
 
 class IncidentTriageEngine:
@@ -110,18 +149,18 @@ class IncidentTriageEngine:
 
         # Compress context window
         if error_entries:
-            lines_to_analyze = [
+            context_lines: List[str] = [
                 (
                     f"{e['timestamp']} [{e['level']}] {e['status']} "
                     f"{e['latency_ms']}ms - {e['message']}"
                 )
                 for e in error_entries[:limit]
             ]
-            compressed_context = "\n".join(lines_to_analyze)
             runbook_query = "\n".join(e["message"] for e in error_entries[:limit])
         else:
-            compressed_context = "\n".join(lines[:limit])
+            context_lines = lines[:limit]
             runbook_query = ""
+        compressed_context = "\n".join(context_lines)
 
         # Stage 2: Runbook retrieval, then structured analysis
         runbook_context, runbooks_matched, runbook_warning = self._retrieve_runbooks(
@@ -135,6 +174,33 @@ class IncidentTriageEngine:
 
         degraded_reason = getattr(analyzer, "degraded_reason", None)
 
+        # A local model can answer with the summary, severity and service list filled
+        # and the anomaly array empty. Stage 1 already filtered the failing lines, so
+        # the rows are written from them and recorded as pipeline rows: a real incident
+        # never renders as "no anomalies flagged", and a reader can tell which rows the
+        # model produced and which the pipeline wrote.
+        anomaly_source = "model"
+        anomalies_backfilled = 0
+        if error_entries and not report.anomalies:
+            rows = [
+                anomaly_from_entry(entry, context_lines[index])
+                for index, entry in enumerate(
+                    error_entries[: min(ANOMALY_BACKFILL_LIMIT, len(context_lines))]
+                )
+            ]
+            # Copied rather than mutated: the analyzer owns the object it returned, and
+            # the same report can be handed to another run.
+            report = report.model_copy(update={"anomalies": rows})
+            anomalies_backfilled = len(rows)
+            anomaly_source = "pipeline"
+            logger.warning(
+                "%s returned no anomalies for %d filtered error lines; %d rows were "
+                "written from the log lines instead.",
+                getattr(analyzer, "model", "the analyzer"),
+                len(error_entries),
+                anomalies_backfilled,
+            )
+
         # Stage 3: Route and format triage response
         notification_payload = self.format_notification_payload(report)
 
@@ -145,6 +211,12 @@ class IncidentTriageEngine:
                 "total_logs_ingested": len(parsed_entries),
                 "error_logs_analyzed": len(error_entries),
                 "unparseable_lines": unparseable,
+                # What stage 1 handed to the model, so a reader can see how much of the
+                # stream the analysis actually looked at.
+                "context_lines_sent": len(context_lines),
+                "error_lines_beyond_context": max(len(error_entries) - limit, 0),
+                "anomaly_source": anomaly_source,
+                "anomalies_backfilled": anomalies_backfilled,
                 "requires_escalation": report.requires_escalation,
                 "analysis_mode": getattr(analyzer, "mode", None),
                 "model": getattr(analyzer, "model", None),
