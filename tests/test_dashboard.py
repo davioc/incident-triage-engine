@@ -456,6 +456,33 @@ def test_the_current_view_is_stated_by_aria_current(nav_block):
     assert "transition-colors" in nav_block(html)
 
 
+def test_navigation_sits_beside_the_title(nav_block):
+    """The eye lands on the title first, so the views sit right of it instead of in the
+    far-right corner. The endpoint line moved under the title -- same voice as the burst
+    picker's info line -- so the corner holds only the version badge and the theme
+    control, and nothing has to disappear on a narrow viewport."""
+    html = client.get("/").text
+    assert html.index("Incident Triage Engine") < html.index("Target:")
+    assert html.index("Target:") < html.index('id="header-nav-cluster"')
+    assert html.index('id="header-nav-cluster"') < html.index('id="theme-toggle"')
+    assert "hidden sm:" not in html
+
+
+def test_the_nav_pills_are_louder_than_the_badge_and_the_theme_control(nav_block):
+    """Three views are the page's primary navigation; a version number and a theme
+    preference are secondary. Spelled at the control size (`text-sm`, `px-3 py-1.5`)
+    against the secondary group's `text-xs`, the cluster stops reading as two more small
+    chips beside them."""
+    assert "text-sm" in NAV_PILL_CLASSES
+    assert "px-3 py-1.5" in NAV_PILL_CLASSES
+    assert "font-medium" in NAV_PILL_CLASSES
+
+    cluster = nav_block(client.get("/").text)
+    assert "text-xs" not in cluster
+    assert 'aria-label="Views"' in cluster
+    assert "text-xs" in _line_containing(client.get("/").text, "gap-x-3 gap-y-2")
+
+
 def test_the_decorative_dot_by_the_title_is_gone(nav_block, dot_classes):
     """The dot beside the title pulsed whatever the server's state was, so it decorated
     rather than reported. Exactly one dot remains, on the *Health* pill, and the template

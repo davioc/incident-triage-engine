@@ -183,13 +183,18 @@ the container others:
 python -m uvicorn src.main:app --reload --port 8001
 ```
 
-Then open <http://127.0.0.1:8001> in a browser. The application provides:
+Then open <http://127.0.0.1:8001> in a browser. Its header carries the navigation —
+*Dashboard*, *Health* and *Docs* — so moving between the three views needs a click, not an
+address typed into the browser. The application provides:
 
 - Dashboard: <http://127.0.0.1:8001>
 - Health page: <http://127.0.0.1:8001/health> — the same facts as `/api/v1/health`
   rendered as glass (mode, storage state and reason, server identity, webhook secrets)
+- API reference: <http://127.0.0.1:8001/docs> — every documented operation, read from the
+  live schema, in the dashboard's glass
+- Interactive API console: <http://127.0.0.1:8001/swagger> — Swagger UI, which keeps its own
+  page and palette, so the reference page above is the one that links back
 - Health check: <http://127.0.0.1:8001/api/v1/health>
-- Interactive API documentation: <http://127.0.0.1:8001/docs>
 - Triage endpoint: `POST /api/v1/triage`
 - Analysis backend: `GET /api/v1/mode` (current backend) and `POST /api/v1/mode?mode=...`
   (switch it for this process — see "Switching the backend at runtime")

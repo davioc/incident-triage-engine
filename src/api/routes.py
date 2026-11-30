@@ -921,14 +921,17 @@ AMBER_TEXT_CLASSES = "text-amber-700 dark:text-amber-200"
 AMBER_FLAG_CLASSES = "text-amber-600 dark:text-amber-400"
 
 # Navigation pills are controls, so they carry the badge's fill and edge plus the theme
-# control's hover pair rather than inventing a second glass surface. The cluster lives
-# inside the existing header: `#dashboard-grid` scrolls internally, so the header never
-# scrolls away and a sticky band would stack glass on glass for no gain.
+# control's hover pair rather than inventing a second glass surface. The cluster sits
+# beside the title, where a reader's eye lands first, and is spelled larger than the
+# version badge and the theme control -- which stay at `text-xs` -- so the three views
+# read as the loudest thing in the header instead of as two more small chips. The
+# cluster lives inside the existing header: `#dashboard-grid` scrolls internally, so the
+# header never scrolls away and a sticky band would stack glass on glass for no gain.
 NAV_PILL_CLASSES = (
-    "inline-flex items-center space-x-1.5 px-2 py-1 rounded"
+    "inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg"
     " bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15"
     " border border-slate-900/10 dark:border-white/15"
-    " text-slate-700 dark:text-slate-200 transition-colors"
+    " text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors"
 )
 
 # The current view is stated by `aria-current="page"`, which the server sets from the
@@ -958,6 +961,53 @@ DOT_HEALTHY_CLASSES = "bg-emerald-500 animate-pulse"
 DOT_DEGRADED_CLASSES = "bg-amber-500"
 DOT_UNKNOWN_CLASSES = "bg-slate-400 dark:bg-slate-500"
 
+# Method tags on the API reference page. Each is a tinted pill in the same shape as the
+# severity chips, with a hue that says what the verb does: reading is sky, writing is the
+# indigo the rest of the page uses for actions, and removing is rose.
+API_METHOD_CLASSES = {
+    "GET": "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/25",
+    "POST": "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/25",
+    "PUT": "bg-amber-500/15 text-amber-700 dark:text-amber-200 border-amber-500/25",
+    "PATCH": "bg-amber-500/15 text-amber-700 dark:text-amber-200 border-amber-500/25",
+    "DELETE": "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/25",
+}
+
+# Verbs in the order a reader scans a contract: read first, then write, then remove.
+METHOD_ORDER = {"GET": 0, "POST": 1, "PUT": 2, "PATCH": 3, "DELETE": 4}
+
+
+def render_api_reference(paths: Dict[str, Any]) -> str:
+    """One row per documented operation, for the glass API reference page.
+
+    Only ``/api/v1`` is listed: the served pages are surfaces, not part of the contract,
+    and listing them would put two kinds of thing in one list. The summary is whatever the
+    endpoint's own docstring says, so this page cannot describe behaviour the code changed.
+    """
+    rows: List[str] = []
+    for path, operations in sorted(paths.items()):
+        if not path.startswith("/api/v1"):
+            continue
+        for verb in sorted(
+            operations, key=lambda name: METHOD_ORDER.get(name.upper(), 9)
+        ):
+            # The schema keys operations in lower case; a contract reads as upper case.
+            method = verb.upper()
+            summary = _esc(operations[verb].get("summary") or "No summary documented")
+            rows.append(
+                '<div class="flex items-start justify-between gap-3 py-2 text-xs">'
+                '<span class="flex items-center gap-2 min-w-0">'
+                f'<span class="px-1.5 py-0.5 rounded border text-[10px] font-medium '
+                f'{API_METHOD_CLASSES.get(method, NEUTRAL_PILL_CLASSES)} shrink-0">'
+                f"{method}</span>"
+                '<span class="font-mono text-slate-800 dark:text-slate-100 truncate">'
+                f"{_esc(path)}</span></span>"
+                f'<span class="text-right {TEXT_META_CLASSES}">{summary}</span></div>'
+            )
+
+    return "".join(rows) or (
+        f'<p class="text-xs {TEXT_META_CLASSES}">No documented operations yet.</p>'
+    )
+
 
 def _stamp(value: Any) -> str:
     """Short timestamp for the recent-reports list; the database stores UTC."""
@@ -979,6 +1029,9 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         reason = _esc(
             payload["storage"].get("reason") or "report storage is unavailable"
         )
+        # The reason is a sentence, so it takes the page's body voice. Mono is reserved
+        # for metrics, timestamps and ids, and a sentence set in mono reads as a value
+        # someone should copy rather than as a state to notice.
         return (
             '<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 flex '
             "items-center justify-between gap-3 "
@@ -986,7 +1039,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
             f" {GLASS_SHADOW_CLASSES}>"
             f'<span class="text-xs uppercase tracking-wider {AMBER_LABEL_CLASSES}">'
             "No report history</span>"
-            f'<span class="text-xs font-mono {AMBER_TEXT_CLASSES} break-all">'
+            f'<span class="text-xs {AMBER_TEXT_CLASSES} break-all">'
             f"Not stored: {reason}</span></div>"
         )
 

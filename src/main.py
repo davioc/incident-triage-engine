@@ -6,6 +6,8 @@ Dashboard application: serves src/web/index.html at / and mounts the shared
 import logging
 import sys
 from pathlib import Path
+from typing import Dict, Optional
+
 from dotenv import load_dotenv
 
 # Read .env from root directory and populate os.environ
@@ -24,11 +26,20 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 # Standard absolute imports using 'src.'
 from src.api.routes import page_context  # noqa: E402
+from src.api.routes import render_api_reference  # noqa: E402
 from src.api.routes import router as api_router  # noqa: E402
 from src.api.webhooks import router as webhook_router  # noqa: E402
 from src.config import settings  # noqa: E402
 
-app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION)
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    # The glass reference page takes `/docs`; the interactive console moves to
+    # `/swagger`. Swagger UI renders its own page and offers nowhere to go back, so the
+    # pill that used to land there left readers on a page with no way home.
+    docs_url="/swagger",
+    redoc_url=None,
+)
 
 # 1. Register API routes from routes.py (includes /api/v1/health)
 app.include_router(api_router)
@@ -46,15 +57,36 @@ if WEB_DIR.exists():
 
 # 4. Serve the templates with the facts substituted
 # The badge shows Settings.VERSION rather than a copy of it, so a release bump cannot
-# leave the dashboard claiming an older version than /docs reports. The same context
+# leave the dashboard claiming an older version than /swagger reports. The same context
 # colours the status dot and fills the health page, so neither page carries a copy of a
 # fact the server already knows.
-def render(page: str, host: str) -> HTMLResponse:
-    """Serve one template with every placeholder replaced from `page_context`."""
+def render(
+    page: str, host: str, extra: Optional[Dict[str, str]] = None
+) -> HTMLResponse:
+    """Serve one template with every placeholder replaced from `page_context`.
+
+    `extra` carries a page's own content -- the reference rows, for instance -- which
+    `page_context` does not know about because it describes facts, not markup.
+    """
     html = (WEB_DIR / page).read_text(encoding="utf-8")
-    for key, value in page_context(host).items():
+    context = dict(page_context(host))
+    context.update(extra or {})
+    for key, value in context.items():
         html = html.replace("{{" + key + "}}", value)
     return HTMLResponse(content=html)
+
+
+# The OpenAPI schema is fixed once the app is built, so the reference rows are computed
+# once rather than re-derived on every request that asks for the page.
+_API_ROWS: Optional[str] = None
+
+
+def api_reference_rows() -> str:
+    """Rows for the reference page, built from this application's own schema."""
+    global _API_ROWS
+    if _API_ROWS is None:
+        _API_ROWS = render_api_reference(app.openapi()["paths"])
+    return _API_ROWS
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -67,6 +99,14 @@ async def serve_dashboard(request: Request):
 async def serve_health(request: Request):
     """The health facts rendered as glass, beside the JSON that reports them."""
     return render("health.html", request.headers.get("host", ""))
+
+
+@app.get("/docs", response_class=HTMLResponse)
+async def serve_docs(request: Request):
+    """The API contract as glass, with a link to the interactive console."""
+    return render(
+        "docs.html", request.headers.get("host", ""), {"API_ROWS": api_reference_rows()}
+    )
 
 
 if __name__ == "__main__":
