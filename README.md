@@ -288,7 +288,7 @@ For OpenAI, set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY`. For Ollama, s
 `OLLAMA_BASE_URL`. An unknown `TRIAGE_MODE` is a startup error, not a silent fallback.
 
 If a provider call fails at runtime, the engine degrades to heuristic analysis: the
-report is labelled `[DEGRADED]`, `metadata.degraded` carries the reason, and escalation
+report is labeled `[DEGRADED]`, `metadata.degraded` carries the reason, and escalation
 is suppressed. The dashboard shows that reason above the report, plus a line naming the
 backend that answered (e.g. `Analysis: ollama · llama3.2`). Keep `.env` (and any real
 key) out of version control.
@@ -469,3 +469,4 @@ docker compose logs app  # ingest output + uvicorn logs
 docker compose down      # stop; the volumes keep the index and stored reports
 docker compose down -v   # stop and delete the index and the database
 ```
+

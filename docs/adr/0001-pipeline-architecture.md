@@ -16,7 +16,7 @@ constraints that actually shaped the architecture:
 * **Offline-first.** The pipeline must run with no API key, no model download and no
   database service, so `pytest` and CI never depend on a provider being reachable.
 * **A report must never be invented.** Provider and network failures degrade to heuristic
-  analysis, labelled in `metadata.degraded`, with escalation suppressed. A schema
+  analysis, labeled in `metadata.degraded`, with escalation suppressed. A schema
   validation failure raises HTTP 502 and is never substituted with a heuristic report.
 * **One implementation, two consumers.** The dashboard and the API mount the same router,
   so the UI cannot drift from the contract: `HX-Request` selects the HTML fragment, every
@@ -93,7 +93,7 @@ service is a later decision, not a current capability.
    `/v1/models` and names a missing model on the control, so a configuration mistake is not
    reported as an outage.
 5. **Stage 5: Response and Alerting** — Pydantic validation, a Slack channel payload, and
-   an HTMX fragment for `HX-Request` clients. Provider failures degrade to labelled
+   an HTMX fragment for `HX-Request` clients. Provider failures degrade to labeled
    heuristics without escalation; schema failures return HTTP 502. PagerDuty routing is not
    implemented.
 
@@ -122,3 +122,4 @@ degraded notes, not a team's incident review.
 This record is revised when a pipeline stage changes, when a backend contract changes, or
 when a claim in it stops matching the code — not on a fixed calendar. A claim that no longer
 holds is corrected or removed rather than left as aspiration.
+

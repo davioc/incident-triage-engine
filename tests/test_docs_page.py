@@ -72,7 +72,7 @@ def test_docs_page_leaves_the_served_pages_out_of_the_contract():
 
 def test_docs_page_states_the_summary_the_endpoint_written():
     """The summary beside a path comes from the endpoint's own docstring, so the page
-    cannot promise behaviour the code changed underneath it."""
+    cannot promise behavior the code changed underneath it."""
     paths = app.openapi()["paths"]
     summary = paths["/api/v1/triage"]["post"]["summary"]
     assert summary in client.get("/docs").text

@@ -2,13 +2,13 @@
 
 ## Decision
 
-Store analysed triage reports in PostgreSQL through SQLAlchemy 2.0, schema-managed by
+Store analyzed triage reports in PostgreSQL through SQLAlchemy 2.0, schema-managed by
 Alembic migrations, and run the repository layer's tests against SQLite in memory so the
 test suite and CI stay offline with no database service.
 
 ## Context
 
-Every triage run currently returns a report and then forgets it. The dashboard can analyse
+Every triage run currently returns a report and then forgets it. The dashboard can analyze
 a burst, but nothing is retrievable afterwards: there is no history, no way to compare
 reports across runs, and no place to record which backend produced a report or whether it
 was degraded. Week 7 adds the storage layer that makes reports addressable.
@@ -70,3 +70,4 @@ report instead of replacing it.
 2. Verify locally against SQLite (`DATABASE_URL=sqlite:///...`) before shipping.
 3. The container applies migrations at startup; a failed migration stops the app rather than
    serving reports from a mismatched schema.
+

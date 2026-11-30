@@ -55,6 +55,9 @@ UI is process-local, so `--reload` resets it to the `.env` default.
   file there into embeddings. Design documents belong elsewhere, not in that directory.
 - A change to a UI surface or to the failure policy updates the design contract in the same
   commit.
+- Written English is United States spelling throughout, in interface copy, docs and comments:
+  `analyze`, `color`, `behavior`, `labeled`. The dashboard test pins the empty-state heading so
+  a British spelling cannot slip back in unnoticed.
 
 ## Commits, issues and pull requests
 
@@ -64,8 +67,14 @@ order — `### Summary`, `### Changes`, `### Testing`, `### Notes` — because a
 large in the PR view, and every line under the last three is a bullet that opens with a bold label
 naming the surface, like `- **Dashboard UI:** ...`. Identifiers, routes and file paths go in
 backticks; a label a person reads in the interface is italic, never both. `### Summary` is one
-paragraph of plain prose, `### Testing` names the commands you ran and what they returned, and the
-final line closes the issue (`Closes #12`). Skip comparison tables and editorial sections.
+paragraph of plain prose, `### Testing` names the commands you ran and what they returned, and
+the closing keyword goes on the last line as plain prose — Closes #<number> — either by
+itself or inside a bold-labeled bullet under `### Notes`. It never sits inside backticks,
+italics or an HTML comment: GitHub registers a closing reference only for bare prose, so a
+wrapped keyword closes nothing and the issue has to be closed by hand. Write a placeholder
+instead of a real number whenever the keyword appears in prose that only explains the
+convention, because GitHub parses a prose keyword wherever it sits and an example naming a
+live issue closes that issue. Skip comparison tables and editorial sections.
 
 Keep credentials, tokens and machine-specific measurements out of public issues, PR bodies and
 docs. Benchmark numbers are machine-specific; re-measure before quoting them anywhere.

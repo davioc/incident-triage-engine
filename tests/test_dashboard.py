@@ -224,16 +224,19 @@ def test_no_hairline_under_the_column_header():
 def test_empty_state_says_what_a_report_contains():
     """The old copy repeated what the chip line above already said. The empty state now
     names the pipeline's output and where the request goes, which is the one place that
-    can explain a report before one exists."""
+    can explain a report before one exists. The heading is spelled in United States
+    English, the voice this repository uses everywhere a person reads text."""
     html = client.get("/").text
     assert "No Triage Report Generated" not in html
     assert "Awaiting Telemetry" in html
     assert "grades severity" in html
     assert "POST /api/v1/triage" in html
+    assert "Nothing analyzed yet" in html
+    assert "Nothing analysed yet" not in html
 
 
 def test_a_long_report_is_not_clipped():
-    """The results panel centred its content inside a box with `overflow: hidden`, and
+    """The results panel centered its content inside a box with `overflow: hidden`, and
     below the `lg` breakpoint the columns stack into something taller than the viewport,
     so a report lost its first and last lines. The grid scrolls, the panel scrolls, and
     centring comes from the wrapper's margins rather than from a clipped flex box."""
@@ -306,7 +309,7 @@ def test_dashboard_names_the_major_sections():
 
 def test_empty_results_panel_is_canvas_not_a_slot():
     """The empty state is a surface, not a dashed outline waiting to be filled. The orb
-    is its only colour, and whatever HTMX swaps in keeps its own classes."""
+    is its only color, and whatever HTMX swaps in keeps its own classes."""
     html = client.get("/").text
     assert "border-2 border-dashed" not in html
     assert 'id="triage-results"' in html
@@ -316,7 +319,7 @@ def test_empty_results_panel_is_canvas_not_a_slot():
 
 def test_rendered_report_card_is_glass():
     """The fragment has to carry the same fill and border as the column it is swapped
-    into, and the severity chip keeps its colour so a label still means the same thing.
+    into, and the severity chip keeps its color so a label still means the same thing.
     """
     fragment = render_triage_html({"title": "Pool exhaustion", "severity": "HIGH"})
     assert GLASS_PANEL_CLASSES in fragment
@@ -364,7 +367,7 @@ def test_scrollbar_utility_is_defined_once_for_both_themes():
 
 def test_scrollbar_thumb_shares_the_action_button_hue():
     """The thumb takes the hue of *Analyze & Triage Payload*, so the page has one control
-    colour across the button, the links, the orb and the scrollbars. It is a tint of that
+    color across the button, the links, the orb and the scrollbars. It is a tint of that
     hue rather than the button's solid fill: a scrollbar appears while a pane is hovered,
     and a second solid indigo pill would compete with the page's one action. Arrow buttons
     are declared off rather than left out, so Chrome never draws its own.
@@ -486,7 +489,7 @@ def test_the_nav_pills_are_louder_than_the_badge_and_the_theme_control(nav_block
 def test_the_decorative_dot_by_the_title_is_gone(nav_block, dot_classes):
     """The dot beside the title pulsed whatever the server's state was, so it decorated
     rather than reported. Exactly one dot remains, on the *Health* pill, and the template
-    holds no colour for it: the class is substituted from the health facts."""
+    holds no color for it: the class is substituted from the health facts."""
     template = (
         Path(__file__).resolve().parent.parent / "src" / "web" / "index.html"
     ).read_text(encoding="utf-8")

@@ -110,7 +110,7 @@ MEANINGFUL_LINEAR_UPDATE_FIELDS = {
     "description",
     "descriptionData",
 }
-# An unlabelled issue still reads as a reported problem, at the quietest error
+# An unlabeled issue still reads as a reported problem, at the quietest error
 # shape: WARN with a 4xx, a signal without claiming a failure nobody described.
 DEFAULT_SHAPE = ("WARN", 500)
 
@@ -160,7 +160,7 @@ class NormalizedEvent:
 @dataclass
 class IgnoredEvent:
     """
-    A signed event that carries nothing to analyse.
+    A signed event that carries nothing to analyze.
 
     The delivery id is still reported: a sender redelivers an ignored event too,
     and the answer should name the delivery it is answering for.
@@ -277,7 +277,7 @@ def _stamp(value: Optional[str]) -> str:
 
 
 def _shape_from(labels: List[Any], priority: Optional[str]) -> Tuple[str, int]:
-    """The first recognised label wins; priority is the fallback otherwise."""
+    """The first recognized label wins; priority is the fallback otherwise."""
     names = []
     for label in labels:
         if isinstance(label, dict):
@@ -594,7 +594,7 @@ class DeliveryLedger:
     Delivery ids already handled, bounded so a long-lived server does not grow.
 
     Redelivery is normal: GitHub retries a delivery it considers failed, and a
-    retried event that re-analyses would store a second report for one incident.
+    retried event that re-analyze would store a second report for one incident.
     The ledger answers the second delivery with 200 without calling the analyzer.
     """
 

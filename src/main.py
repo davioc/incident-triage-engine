@@ -58,7 +58,7 @@ if WEB_DIR.exists():
 # 4. Serve the templates with the facts substituted
 # The badge shows Settings.VERSION rather than a copy of it, so a release bump cannot
 # leave the dashboard claiming an older version than /swagger reports. The same context
-# colours the status dot and fills the health page, so neither page carries a copy of a
+# colors the status dot and fills the health page, so neither page carries a copy of a
 # fact the server already knows.
 def render(
     page: str, host: str, extra: Optional[Dict[str, str]] = None

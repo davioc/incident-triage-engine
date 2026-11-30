@@ -67,7 +67,7 @@
            fill, a white hairline and an indigo chip. This restates them in the tokens the
            panels already use: a thin channel, a transparent track so the fill keeps
            showing through it, and a thumb that takes the hue of *Analyze & Triage Payload*
-           rather than grey, so the page has one control colour across the button, the
+           rather than grey, so the page has one control color across the button, the
            links, the orb and the scrollbars. The thumb is a tint of that hue, not the
            button's solid fill: a scrollbar appears only while a pane is hovered or
            scrolling, and a second solid indigo pill would compete with the one action the
@@ -141,7 +141,7 @@
            the version badge's fill and edge plus the theme control's hover pair. The
            current view is stated once by `aria-current="page"`, which the server sets
            from the route it served, so the markup holds one pill definition instead of a
-           swapped class set and only the colour changes. */
+           swapped class set and only the color changes. */
         {{NAV_ACTIVE_CSS}}
     </style>
 </head>
@@ -333,7 +333,7 @@
 
             <!-- Dynamic Results Target Area. The empty state is canvas, not a bordered
                  slot: the dashed outline looked like a field waiting to be filled, so the
-                 border is gone and the only colour on this surface is the orb behind the
+                 border is gone and the only color on this surface is the orb behind the
                  icon. The content is pushed to the middle by the wrapper's own margins
                  rather than by centring inside a clipped box, so a long report scrolls
                  instead of losing its first and last lines. -->
@@ -347,7 +347,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
                     </svg>
                     <p class="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Awaiting Telemetry</p>
-                    <h2 class="mt-1 text-lg bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Nothing analysed yet</h2>
+                    <h2 class="mt-1 text-lg bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Nothing analyzed yet</h2>
                     <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-300 mt-2 max-w-sm">
                         The pipeline reads each log line, grades severity, names the root
                         cause and lists the actions to take next. Paste lines in the left
@@ -516,3 +516,4 @@
     </script>
 </body>
 </html>
+

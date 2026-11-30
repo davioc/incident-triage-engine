@@ -6,7 +6,7 @@ root rather than in `docs/runbooks/`, because `docs/runbooks/` is the corpus tha
 embedded and retrieved by the analysis stage.
 
 A pull request that changes the dashboard markup, the failure policy, or the storage
-behaviour updates this file in the same commit. That rule exists so the contract never
+behavior updates this file in the same commit. That rule exists so the contract never
 drifts from the code it describes.
 
 ## One router, two applications
@@ -30,7 +30,7 @@ a triage that did not reach a model is not evidence that a human should be paged
 
 A response that does not match the report schema is a failure. Those requests return 502
 and nothing is substituted. The rule is that a report is never invented: whatever appears
-on screen either came from the model or is labelled as a heuristic.
+on screen either came from the model or is labeled as a heuristic.
 
 ## Storage semantics
 
@@ -95,7 +95,7 @@ The order these endpoints answer in is the contract:
    hex digest for Linear — and 403 before parsing. Verifying first is what keeps a tampered
    body from ever reaching an analyzer.
 4. **Readable.** Signed but not readable JSON answers 400 naming what was unreadable.
-5. **Actionable.** A signed event that carries nothing to analyse answers 200 with a
+5. **Actionable.** A signed event that carries nothing to analyze answers 200 with a
    reason: GitHub `ping`, `issues` actions other than `opened` and `reopened`, Linear
    resources other than `Issues` and `Comments`, `create` actions on those resources
    aside, and an `Issues` update whose `updatedFrom` touched nothing this triage reads —
@@ -111,7 +111,7 @@ A tracker event is not a log line. When a payload carries no lines the parser al
 accepts, the adapter synthesizes one: the level and status come from the issue's labels
 (`critical`, `sev-1`, `p0` and `urgent` read as `ERROR 500`; `bug`, `incident`, `sev-2`, `p1`
 and `high` as `ERROR 502`; `medium` and `normal` as `WARN 500`; anything else as `INFO 200`),
-and an unlabelled issue falls back to `WARN 500`. Lines inside a code fence are preferred
+and an unlabeled issue falls back to `WARN 500`. Lines inside a code fence are preferred
 over prose, and duplicates are dropped so one anomaly is not counted twice. The latency on a
 synthesized line is `0ms` because a tracker sends no timing data; inventing a latency is
 exactly the invented detail this contract forbids. The response carries `synthesized: true`,
@@ -179,7 +179,7 @@ it, spelled the same in `GLASS_PANEL_CLASSES` (`src/api/routes.py`) and on the s
 
 - Fill: `bg-white/25` in light, `dark:bg-white/10` in dark. A heavier light fill reads as
   a card sitting on the page rather than as the page's own surface.
-- Backdrop: `backdrop-saturate-150`, so the blur behind a light panel picks up colour
+- Backdrop: `backdrop-saturate-150`, so the blur behind a light panel picks up color
   instead of grey.
 - Sheen: `bg-linear-to-br from-white/50 to-transparent`, a diagonal light from the top
   corner; `dark:from-white/10` keeps it quiet in dark.
@@ -202,7 +202,7 @@ Controls sit on the glass rather than beside it, spelled as tokens in
   leaves a focal point on translucent surfaces; a translucent button beside them would
   give nothing to press.
 - Control height: `CONTROL_SIZE_CLASSES` — `h-11 px-4 py-2.5 text-sm rounded-lg` with the
-  button centred inside it. *Serving*, *Analyze & Triage Payload* and *Clear* share one
+  button centered inside it. *Serving*, *Analyze & Triage Payload* and *Clear* share one
   box; padding alone let a wrapped backend label stretch the menu button past its
   neighbours, which is the drift a reader sees as sloppiness rather than as wrapping.
 - Ghost: `GHOST_CLASSES` — `bg-slate-900/5` and `dark:bg-white/10` with the hairline
@@ -268,13 +268,13 @@ and `/docs` are the three views it reaches.
   fill plus the pressed chip's indigo edge, without becoming a button — and all three
   templates receive it from `NAV_ACTIVE_CSS`, so the dashboard, `/health` and `/docs`
   cannot drift apart. The markup holds one pill definition rather than a swapped class
-  set, and the only thing that changes between visits is colour: no motion library, no
+  set, and the only thing that changes between visits is color: no motion library, no
   sliding indicator.
 - One dot, on the *Health* pill, because that is where a reader looks for status. It is
   substituted from `{{STATUS_DOT_CLASS}}`, which `status_dot_class` derives from the health
-  payload; the template carries no colour of its own. The pulsing dot that used to sit
+  payload; the template carries no color of its own. The pulsing dot that used to sit
   beside the title reported nothing — it pulsed whether anything was wrong or not.
-- Three colours, one meaning each: emerald (`bg-emerald-500`) when the process answers
+- Three colors, one meaning each: emerald (`bg-emerald-500`) when the process answers
   *and* stores its reports, amber (`bg-amber-500`) when something is off, slate
   (`bg-slate-400 dark:bg-slate-500`) when the facts could not be read at all. Disabled
   storage counts as degraded, so a development run with no `DATABASE_URL` shows amber:
@@ -329,18 +329,18 @@ configuration from CSS, so `src/web/index.html` repoints the dark variant with
 `triage-theme` in `localStorage`; a stored choice wins over the system, including when the
 system changes later, and no choice at all follows the system.
 
-Every class that carries a colour is spelled per theme, in both the dashboard and the
+Every class that carries a color is spelled per theme, in both the dashboard and the
 fragments rendered from `src/api/routes.py`. Adding a class with only a dark value makes
 the light theme unreadable, which is the mistake to watch for here.
 
 ## Scrollbars carry the same material
 
 The browser draws scrollbars itself, and its default is a grey channel with a grey thumb —
-the one part of a glass panel that arrives in a colour the stylesheet never chose. `.glass-scroll`
+the one part of a glass panel that arrives in a color the stylesheet never chose. `.glass-scroll`
 in the stylesheet block of `src/web/index.html` restates them in the tokens the page already
 uses: a thin channel, a transparent track so the fill shows through it, and a thumb in the hue of
 the primary action — indigo-600 tinted in light, indigo-300 tinted in dark — so the button, the
-links, the orb and the scrollbars are one control colour instead of three plus a grey. A hairline
+links, the orb and the scrollbars are one control color instead of three plus a grey. A hairline
 on the thumb gives it an edge the way a panel has one.
 
 **The thumb is a tint of the action's hue, not the action's fill.** The pressed *Analyze & Triage
@@ -348,7 +348,7 @@ Payload* button carries solid indigo-600 with white copy, and that solid fill is
 point. A scrollbar appears while a pane is hovered, so a second solid indigo pill in a pane beside
 the button would compete with the one thing the page is built around; the thumb sits at 55% ink in
 light and 35% in dark, and its hover deepens to indigo-500 / indigo-400, which is the button's own
-hover colour. Severity chips are untouched — they encode state and must not read as a control.
+hover color. Severity chips are untouched — they encode state and must not read as a control.
 
 **The two dialects cannot both apply in one browser.** A browser ignores the `::-webkit-scrollbar`
 family on any element whose computed `scrollbar-color` is anything other than `auto`, and Chrome,
@@ -443,7 +443,7 @@ indigo-600 with the button's top highlight, a soft indigo drop and the checkmark
 size behind the text on screen is the obvious focal point. The pressed fill needs no light
 spelling: white text on indigo-600 reads on a light column as well as a dark one, and that
 is the one saturated fill on the input pane besides the submit button. The chips keep their
-`px-2 py-1 text-[11px]` size; only the colour moved.
+`px-2 py-1 text-[11px]` size; only the color moved.
 
 ## Rules for changing this surface
 
@@ -451,12 +451,12 @@ is the one saturated fill on the input pane besides the submit button. The chips
 - A route the dashboard calls returns both shapes, and the JSON shape carries the same
   reason the fragment shows.
 - A change to the failure policy, the notice, or the storage states updates this file in
-  the same commit, together with the tests that pin the behaviour.
+  the same commit, together with the tests that pin the behavior.
 - Offline tests stay offline: no API keys, no model download, no database service. The
   suite runs the same repository code against SQLite in memory, and an unreachable
   database is simulated with a path SQLite cannot open.
 - Severity chip classes live in `SEVERITY_CHIP_CLASSES` so the report view and the notice
-  colour the same levels the same way.
+  color the same levels the same way.
 - `GLASS_PANEL_CLASSES` renders the report card and the notice, and `src/web/index.html`
   repeats the same fill, saturate, sheen, edge and shadow on the header, the two columns
   and the results canvas. Changing one side leaves the page in two materials.
@@ -466,10 +466,11 @@ is the one saturated fill on the input pane besides the submit button. The chips
 - The type scale is configured in CSS, not in a JS config object: `@theme` in
   `src/web/index.html` names the faces, and `TEXT_EYEBROW_CLASSES` and
   `TEXT_GRADIENT_CLASSES` in `src/api/routes.py` name the roles. A header that names a
-  colour instead of a fade loses the glass look; a label that names a fade loses legibility.
+  color instead of a fade loses the glass look; a label that names a fade loses legibility.
 - The empty state names what a report contains, because it is the only place that can
   explain a report before one exists. The chip line above the input pane already says where
   sample lines come from, so the canvas copy must not repeat it.
-- A colour class is spelled for both themes. A class that only names a dark value is a
+- A color class is spelled for both themes. A class that only names a dark value is a
   light-theme bug, and the offline dashboard tests read the served HTML, so the markup a
   browser actually receives is what gets checked.
+
