@@ -1200,6 +1200,15 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         model_suffix = f" · {_esc(meta['model'])}" if meta.get("model") else ""
         provenance = f"Analysis: {_esc(analysis_mode)}{model_suffix}"
 
+    # Rows the pipeline wrote itself because the model answered without listing any
+    # failure. They are the filtered log lines, so the report says who produced them.
+    if meta.get("anomaly_source") == "pipeline":
+        provenance += (
+            f' · <span class="{AMBER_FLAG_CLASSES}">'
+            f"{_esc(meta.get('anomalies_backfilled', 0))} anomaly rows came from the log "
+            "lines, not the model</span>"
+        )
+
     storage = meta.get("storage")
     if storage:
         if storage.get("stored"):
@@ -1221,6 +1230,33 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         provenance_note = (
             f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono mt-1">'
             f"{provenance}</p>"
+        )
+
+    # What stage 1 read and how much of it reached the model. A 600-line burst is
+    # compressed to the context window, so a report over that stream has to say the
+    # analysis saw the first fifty error lines instead of implying it read all of them.
+    read_note = ""
+    if meta.get("total_logs_ingested") is not None:
+        facts = [
+            f"lines read: {_esc(meta.get('total_logs_ingested'))}",
+            f"error lines: {_esc(meta.get('error_logs_analyzed'))}",
+        ]
+        if meta.get("context_lines_sent") is not None:
+            facts.append(f"sent to model: {_esc(meta.get('context_lines_sent'))}")
+        beyond = meta.get("error_lines_beyond_context") or 0
+        if beyond:
+            facts.append(
+                f'<span class="{AMBER_FLAG_CLASSES}">'
+                f"{_esc(beyond)} error lines past the context window were not sent</span>"
+            )
+        unparseable = meta.get("unparseable_lines") or 0
+        if unparseable:
+            facts.append(f"unparseable: {_esc(unparseable)}")
+        read_note = (
+            f'<div class="space-y-1 pt-2 border-t {GLASS_RULE_CLASSES}">'
+            f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">What the pipeline read:</h4>'
+            f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono">'
+            f"{' · '.join(facts)}</p></div>"
         )
 
     return f"""
@@ -1263,5 +1299,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
                 {actions_html}
             </ul>
         </div>
+
+        {read_note}
     </div>
     """

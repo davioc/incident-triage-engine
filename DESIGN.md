@@ -32,6 +32,16 @@ A response that does not match the report schema is a failure. Those requests re
 and nothing is substituted. The rule is that a report is never invented: whatever appears
 on screen either came from the model or is labeled as a heuristic.
 
+A model can answer with the severity, summary and service list filled and the anomaly
+array empty. That validates, and a stream full of failing lines reads as a clean incident.
+When stage 1 filtered error lines and the model returned none, the engine writes the rows
+from those lines and records it in `metadata.anomaly_source` and
+`metadata.anomalies_backfilled`, and the report card says in amber that those rows came
+from the log lines rather than from the model. Attribution reads only the keys that name a
+component (`host`, `container`, `pod`, `service`); a line that names none carries
+`unattributed` instead of an invented service, which is why parameter tokens such as
+`attempt` and `path` never appear where a service name belongs.
+
 ## Storage semantics
 
 Report storage is opt-in. `DATABASE_URL` unset means disabled, and the API says so in
@@ -470,6 +480,11 @@ is the one saturated fill on the input pane besides the submit button. The chips
 - The empty state names what a report contains, because it is the only place that can
   explain a report before one exists. The chip line above the input pane already says where
   sample lines come from, so the canvas copy must not repeat it.
+- The report card ends with *What the pipeline read:* in mono: lines read, error lines, how
+  many reached the model, and in amber how many sat past the context window. It is a metric
+  block, so it takes the mono role every other count uses, and it appears only once a report
+  exists. The space under the card at wide widths is filled with those numbers rather than
+  with padding, because the numbers are the thing a reader needs to judge the report.
 - A color class is spelled for both themes. A class that only names a dark value is a
   light-theme bug, and the offline dashboard tests read the served HTML, so the markup a
   browser actually receives is what gets checked.

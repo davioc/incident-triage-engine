@@ -517,3 +517,97 @@ def test_status_dot_pulses_only_when_the_deployment_stores(
     live: a deployment that answers and keeps its reports is the only one worth pulsing.
     """
     assert dot_classes(client.get("/").text) == DOT_HEALTHY_CLASSES
+
+
+def test_report_says_what_the_pipeline_read():
+    """A report over a large burst is analysis of the first fifty error lines, not of the
+    whole stream, and the card said nothing about that. The metric block names what stage 1
+    read and what reached the model, which fills the space under the card with information
+    a reader can act on instead of with padding."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "affected_services": ["checkout-service"],
+            "metadata": {
+                "total_logs_ingested": 600,
+                "error_logs_analyzed": 210,
+                "context_lines_sent": 50,
+                "error_lines_beyond_context": 160,
+                "unparseable_lines": 4,
+                "analysis_mode": "ollama",
+                "model": "llama3.2",
+            },
+        }
+    )
+
+    assert "What the pipeline read:" in fragment
+    assert "lines read: 600" in fragment
+    assert "error lines: 210" in fragment
+    assert "sent to model: 50" in fragment
+    assert "160 error lines past the context window were not sent" in fragment
+    assert "unparseable: 4" in fragment
+    assert AMBER_FLAG_CLASSES in fragment
+
+
+def test_a_burst_that_fits_the_context_window_reports_no_truncation():
+    """The amber notice is a warning, not a label: it appears only when lines were left
+    out, so a small burst says what it read without implying a loss."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "metadata": {
+                "total_logs_ingested": 5,
+                "error_logs_analyzed": 4,
+                "context_lines_sent": 4,
+                "error_lines_beyond_context": 0,
+                "unparseable_lines": 0,
+            },
+        }
+    )
+
+    assert "What the pipeline read:" in fragment
+    assert "past the context window" not in fragment
+    assert "unparseable:" not in fragment
+
+
+def test_report_names_who_wrote_the_anomaly_rows():
+    """Backfilled rows are the filtered log lines, not model output, and the provenance
+    line has to say so. Without it a heuristic row reads as a model finding."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "anomalies": [
+                {
+                    "timestamp": "2026-11-28T09:12:00.001Z",
+                    "service_name": "checkout-service",
+                    "error_code": "503",
+                    "message": "envoy upstream connect error",
+                }
+            ],
+            "metadata": {
+                "analysis_mode": "ollama",
+                "model": "llama3.2",
+                "anomaly_source": "pipeline",
+                "anomalies_backfilled": 3,
+            },
+        }
+    )
+
+    assert "3 anomaly rows came from the log lines, not the model" in fragment
+    assert AMBER_FLAG_CLASSES in fragment
+    assert "No specific anomalies flagged." not in fragment
+
+
+def test_rows_the_model_wrote_need_no_provenance_note():
+    """An ordinary report names its backend and stays quiet about rows it did not have
+    to repair, so the amber note means one thing only."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "anomalies": [{"service_name": "gateway", "error_code": "500"}],
+            "metadata": {"analysis_mode": "mock", "anomaly_source": "model"},
+        }
+    )
+
+    assert "not the model" not in fragment
+    assert "Analysis: mock" in fragment
