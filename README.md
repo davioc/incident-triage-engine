@@ -1,11 +1,20 @@
-# 🛠️ Incident Triage Engine
+# Incident Triage Engine
 
-An on-call engineer pastes a log burst before anyone is paged, and this service turns
-it into a schema-validated `IncidentReport`: severity, affected services, the anomaly
-lines that carry it, and recommended actions grounded in your own runbooks. A GitHub or
-Linear issue can triage itself instead, arriving as a signed webhook event rather than a
-paste. When a database is configured the report is written there, so a postmortem quotes
-the same record the dashboard showed at 02:00.
+Ingests raw cloud error logs, analyzes them for critical error patterns with a small local
+model — Llama 3.2 through Ollama — or a hosted one such as GPT-4o, and produces triage
+steps for a quick response: severity, affected services, the anomaly lines that carry the
+incident, and recommended actions grounded in your own runbook. With no model configured
+it answers from a heuristic fallback, so the first run needs no key. Every result is a
+schema-validated `IncidentReport`, so anything downstream can depend on its shape.
+
+**Who it serves**
+
+- **On-call, before anyone is paged.** Paste a burst or pick a sample size; the answer
+  names the lines it read and the error lines it never reached.
+- **Issue trackers.** A GitHub or Linear event triages itself, arriving as a signed
+  webhook instead of a paste.
+- **Postmortems.** With a database configured the report is written there, so the record
+  quoted a week later is the one the dashboard showed at 02:00.
 
 ![CI](https://github.com/davioc/incident-triage-engine/actions/workflows/main.yml/badge.svg)
 
@@ -13,7 +22,7 @@ the same record the dashboard showed at 02:00.
 
 ## Dashboard
 
-A pasted burst or one of the three sample-size chips fills the left column; the right
+The left column takes a pasted burst or one of the three sample-size chips; the right
 column shows the stored-report notice, the report card, and a provenance footer naming
 the backend that answered, the lines it read, and how many error lines never reached it.
 The header carries the navigation (*Dashboard*, *Health*, *Docs*), the theme toggle and
