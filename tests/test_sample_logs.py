@@ -6,11 +6,19 @@ so an indented fixture silently lands in `metadata.unparseable_lines` while a re
 still renders — which is how issue #16 hid.
 """
 
+import math
+
 import pytest
 from fastapi.testclient import TestClient
 from src.api import app
 from src.log_parser import analyze_logs, parse_log_line
-from src.sample_logs import SAMPLE_SEED, SIZES, build_sample_logs, sample_text
+from src.sample_logs import (
+    MIN_SUCCESS_SHARE,
+    SAMPLE_SEED,
+    SIZES,
+    build_sample_logs,
+    sample_text,
+)
 
 client = TestClient(app)
 
@@ -48,13 +56,24 @@ def test_sample_keeps_mostly_working_requests(size: str):
 @pytest.mark.parametrize("size", ["medium", "large"])
 def test_a_fresh_draw_still_leaves_majority_of_working_requests(size: str):
     """Every press draws new traffic, so no draw may come out as a total outage. The
-    weights put roughly two thirds of traffic succeeding, which keeps a floor well below
-    half clear in every draw; the exact majority above is pinned on the seed."""
+    builder tops traffic up to a success floor after the draw, so this is a property of
+    the burst rather than a bet on the weights; the exact majority above is pinned on
+    the seed."""
     floors = []
     for _ in range(10):
         statuses = [parse_log_line(line)["status"] for line in build_sample_logs(size)]
         floors.append(statuses.count(200) + statuses.count(201))
     assert min(floors) > len(statuses) // 3
+
+
+@pytest.mark.parametrize("size", ["medium", "large"])
+def test_every_draw_meets_the_success_floor(size: str):
+    """The floor is the guarantee issue #50 asked for, stated where it is enforced. It
+    counts successes only, so it holds however the failures are spread."""
+    floor = math.ceil(SIZES[size] * MIN_SUCCESS_SHARE)
+    for _ in range(10):
+        statuses = [parse_log_line(line)["status"] for line in build_sample_logs(size)]
+        assert statuses.count(200) + statuses.count(201) >= floor
 
 
 @pytest.mark.parametrize("size", ["medium", "large"])
