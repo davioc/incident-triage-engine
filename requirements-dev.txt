@@ -1,2 +1,5 @@
 # Development-only dependencies. The runtime image installs requirements.txt alone.
+# Playwright draws the README screenshot from a running server; the browser itself is
+# installed separately with `python -m playwright install chromium`.
 pytest-cov==7.1.0
+playwright==1.65.2
