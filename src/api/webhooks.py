@@ -27,6 +27,8 @@ from src.webhooks import (
     GITHUB_EVENT_HEADER,
     GITHUB_SIGNATURE_PREFIX,
     IgnoredEvent,
+    LINEAR_DELIVERY_HEADER,
+    LINEAR_EVENT_HEADER,
     delivery_ledger,
     ingestion_state,
     max_body_bytes,
@@ -157,7 +159,14 @@ async def ingest_event(
             event_type, payload, request.headers.get("x-github-delivery")
         )
     else:
-        outcome = normalize_linear_event(payload)
+        # Linear names the resource in a header as well as in the payload, and
+        # puts the delivery id there rather than in the body, so both headers are
+        # read. GitHub already reads its equivalents above.
+        outcome = normalize_linear_event(
+            payload,
+            request.headers.get(LINEAR_EVENT_HEADER),
+            request.headers.get(LINEAR_DELIVERY_HEADER),
+        )
 
     delivery_id = outcome.delivery_id or ""
 

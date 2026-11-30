@@ -33,6 +33,8 @@ GITHUB_SIGNATURE_HEADER = "x-hub-signature-256"
 GITHUB_EVENT_HEADER = "x-github-event"
 GITHUB_DELIVERY_HEADER = "x-github-delivery"
 LINEAR_SIGNATURE_HEADER = "linear-signature"
+LINEAR_EVENT_HEADER = "linear-event"
+LINEAR_DELIVERY_HEADER = "linear-delivery"
 
 # GitHub prefixes its digest with the algorithm; Linear sends the bare hex
 # digest of the same HMAC over the raw body. The prefix is part of GitHub's
@@ -49,10 +51,16 @@ ACTIONABLE_GITHUB_EVENTS: Dict[str, set] = {
     "issues": {"opened", "reopened"},
     "issue_comment": {"created"},
 }
+# Linear subscribes by resource: ticking *Issues* delivers every action on that
+# resource, so the resource plus its action is what decides whether to triage.
+# The names on the right are this service's own, kept stable for the contract and
+# for the dedup key.
+LINEAR_RESOURCE_ACTIONS: Dict[str, Dict[str, str]] = {
+    "issue": {"create": "issue_created", "update": "issue_updated"},
+    "comment": {"create": "issue_comment_created"},
+}
 ACTIONABLE_LINEAR_EVENTS = {
-    "issue_created",
-    "issue_updated",
-    "issue_comment_created",
+    event for actions in LINEAR_RESOURCE_ACTIONS.values() for event in actions.values()
 }
 
 # How a label or priority reads as telemetry. A webhook event is not a log
@@ -80,6 +88,27 @@ LINEAR_PRIORITY_SHAPES = {
     "medium": ("WARN", 500),
     "low": ("INFO", 200),
     "none": ("INFO", 200),
+}
+# A delivery names the priority and carries its number as well. The number is the
+# fallback when no label travelled with the event, spelled in Linear's terms: 1 is
+# Urgent down to 4 Low, and 0 means no priority was set.
+LINEAR_PRIORITY_NUMBERS = {
+    0: "none",
+    1: "urgent",
+    2: "high",
+    3: "medium",
+    4: "low",
+}
+# An update arrives for every edit, including a title fix. Only these fields
+# change what a triage would conclude, so an edit that touches nothing else
+# answers as ignored rather than running the analyzer again for one issue.
+MEANINGFUL_LINEAR_UPDATE_FIELDS = {
+    "priority",
+    "priorityLabel",
+    "stateId",
+    "labelIds",
+    "description",
+    "descriptionData",
 }
 # An unlabelled issue still reads as a reported problem, at the quietest error
 # shape: WARN with a 4xx, a signal without claiming a failure nobody described.
@@ -358,12 +387,7 @@ def normalize_github_event(
     # Without the delivery header nothing else identifies the delivery, so the
     # body digest stands in: the same bytes twice is the same event as far as
     # this knows.
-    delivery_id = (
-        delivery_id
-        or hashlib.sha256(
-            json.dumps(payload, sort_keys=True).encode("utf-8")
-        ).hexdigest()
-    )
+    delivery_id = delivery_id or _body_digest(payload)
 
     return NormalizedEvent(
         source="github",
@@ -375,18 +399,112 @@ def normalize_github_event(
     )
 
 
-def normalize_linear_event(payload: Dict[str, Any]) -> NormalizedOutcome:
+def normalize_linear_event(
+    payload: Dict[str, Any],
+    event_header: Optional[str] = None,
+    delivery_id: Optional[str] = None,
+) -> NormalizedOutcome:
     """
-    Turn a Linear webhook envelope into log lines.
+    Turn a Linear webhook delivery into log lines.
 
-    Linear posts ``{"type": "webhook", "event": {"type", "id", "data"}}``. The
-    event id is the deduplication key; Linear sends no delivery header, so an
-    event without an id falls back to the digest of its body.
+    Linear posts a flat object: ``type`` names the resource (``Issue``,
+    ``Comment``), ``action`` names what happened, and ``data`` carries the entity.
+    The resource is repeated in the ``Linear-Event`` header and the delivery id
+    lives in ``Linear-Delivery``, both of which the route passes in. The older
+    ``{"type": "webhook", "event": {...}}`` envelope is still read, because a
+    delivery built against that shape should not stop landing.
     """
-    event = payload.get("event")
-    if not isinstance(event, dict):
-        return IgnoredEvent("unknown", "payload carried no event object")
+    envelope = payload.get("event")
+    if isinstance(envelope, dict):
+        return _linear_from_envelope(envelope, payload, delivery_id)
+    return _linear_from_delivery(payload, event_header, delivery_id)
 
+
+def _linear_from_delivery(
+    payload: Dict[str, Any],
+    event_header: Optional[str],
+    delivery_id: Optional[str],
+) -> NormalizedOutcome:
+    """The flat delivery shape Linear posts today."""
+    resource = str(payload.get("type") or event_header or "").strip().lower()
+    if resource not in LINEAR_RESOURCE_ACTIONS:
+        return IgnoredEvent(
+            resource or "unknown",
+            f"resource '{resource or 'unknown'}' is not ingested",
+            delivery_id=delivery_id,
+        )
+
+    action = str(payload.get("action") or "").strip().lower()
+    event_type = LINEAR_RESOURCE_ACTIONS[resource].get(action)
+    if event_type is None:
+        return IgnoredEvent(
+            f"{resource}_{action or 'unknown'}",
+            f"action '{action or 'unknown'}' is not ingested for '{resource}' events",
+            delivery_id=delivery_id,
+        )
+
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return IgnoredEvent(
+            event_type, "event carried no data object", delivery_id=delivery_id
+        )
+
+    if event_type == "issue_updated":
+        changed = payload.get("updatedFrom")
+        if not isinstance(changed, dict):
+            changed = {}
+        fields = sorted(
+            name for name in changed if name in MEANINGFUL_LINEAR_UPDATE_FIELDS
+        )
+        if not fields:
+            others = sorted(name for name in changed if name != "updatedAt")
+            return IgnoredEvent(
+                event_type,
+                (
+                    "action 'update' changed nothing this triage reads"
+                    f" ({', '.join(others) or 'no fields named'}); a priority, state,"
+                    " label or description change is what re-triages an issue"
+                ),
+                delivery_id=delivery_id,
+            )
+
+    if event_type == "issue_comment_created":
+        issue = data.get("issue")
+        if not isinstance(issue, dict):
+            issue = {}
+        subject_name = issue.get("identifier") or issue.get("title") or "untitled issue"
+        identifier = issue.get("identifier") or data.get("id") or "?"
+        title = f"comment on {subject_name}"
+        detail = str(data.get("body") or "")
+        service = _linear_service(issue)
+        timestamp = data.get("createdAt")
+        shape = _shape_from(issue.get("labels") or [], _linear_priority(issue))
+    else:
+        title = str(data.get("title") or "untitled issue")
+        detail = str(data.get("description") or "")
+        service = _linear_service(data)
+        timestamp = data.get("createdAt")
+        shape = _shape_from(data.get("labels") or [], _linear_priority(data))
+        identifier = data.get("identifier") or data.get("id") or "?"
+
+    lines, synthesized = _lines_from_detail(detail, service, title, timestamp, shape)
+
+    return NormalizedEvent(
+        source="linear",
+        event_type=event_type,
+        subject=f"{identifier}: {title}",
+        delivery_id=delivery_id or payload.get("webhookId") or _body_digest(payload),
+        log_lines=lines,
+        synthesized=synthesized,
+    )
+
+
+def _linear_from_envelope(
+    event: Dict[str, Any],
+    payload: Dict[str, Any],
+    delivery_id: Optional[str],
+) -> NormalizedOutcome:
+    """The envelope shape Linear posted before the flat deliveries."""
     event_id = event.get("id")
     event_type = str(event.get("type") or "unknown")
     if event_type not in ACTIONABLE_LINEAR_EVENTS:
@@ -403,35 +521,72 @@ def normalize_linear_event(payload: Dict[str, Any]) -> NormalizedOutcome:
         )
 
     title = str(data.get("title") or "untitled issue")
-    description = data.get("description") or ""
+    detail = data.get("description") or ""
     if event_type == "issue_comment_created":
         comment = data.get("comment") or {}
-        description = comment.get("body") if isinstance(comment, dict) else str(comment)
+        detail = comment.get("body") if isinstance(comment, dict) else str(comment)
         title = f"comment on {title}"
 
     shape = _shape_from(data.get("labels") or [], data.get("priority"))
-    lines = extract_log_lines(description)
-    synthesized = False
-    if not lines:
-        lines = [
-            synthesize_log_line(
-                "linear-issue", title, description, data.get("created_at"), shape
-            )
-        ]
-        synthesized = True
-
-    fallback = hashlib.sha256(
-        json.dumps(payload, sort_keys=True).encode("utf-8")
-    ).hexdigest()
+    lines, synthesized = _lines_from_detail(
+        detail, "linear-issue", title, data.get("created_at"), shape
+    )
 
     return NormalizedEvent(
         source="linear",
         event_type=event_type,
         subject=f"{data.get('identifier') or data.get('id') or '?'}: {title}",
-        delivery_id=event_id or fallback,
+        delivery_id=delivery_id or event_id or _body_digest(payload),
         log_lines=lines,
         synthesized=synthesized,
     )
+
+
+def _linear_service(data: Dict[str, Any]) -> str:
+    """The team that owns the issue, so a synthesized line names something real."""
+    team = data.get("team")
+    if isinstance(team, dict):
+        key = str(team.get("key") or team.get("name") or "").strip()
+        if key:
+            return f"linear-{key.lower()}"
+    return "linear-issue"
+
+
+def _linear_priority(data: Dict[str, Any]) -> Optional[str]:
+    """The priority name the shape table reads: the label first, the number next."""
+    label = data.get("priorityLabel")
+    if label:
+        return str(label)
+    number = data.get("priority")
+    if isinstance(number, int):
+        return LINEAR_PRIORITY_NUMBERS.get(number)
+    return None
+
+
+def _lines_from_detail(
+    detail: str,
+    service: str,
+    title: str,
+    timestamp: Optional[str],
+    shape: Tuple[str, int],
+) -> Tuple[List[str], bool]:
+    """
+    Lines to run: the ones the text already carries, or one built from the event.
+
+    ``synthesized`` says which happened, because a report built from a line the
+    adapter invented is a different claim from one built from lines a person pasted.
+    """
+    lines = extract_log_lines(detail)
+    if lines:
+        return lines, False
+    return [synthesize_log_line(service, title, detail, timestamp, shape)], True
+
+
+def _body_digest(payload: Dict[str, Any]) -> str:
+    """A stand-in delivery id when the sender named none on the request."""
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()
 
 
 class DeliveryLedger:
@@ -467,7 +622,13 @@ delivery_ledger = DeliveryLedger(max_entries=settings.WEBHOOK_DELIVERY_MEMORY)
 
 
 def ingestion_state() -> List[Dict[str, Any]]:
-    """What each source accepts, and whether it can be verified right now."""
+    """
+    What each source accepts, and whether it can be verified right now.
+
+    Accepted events are spelled in the sender's own terms - for GitHub an event
+    name with its actions, for Linear a resource with its actions - because that
+    is what a person sees in the sender's settings. Secrets are never included.
+    """
     return [
         {
             "source": "github",
@@ -475,6 +636,7 @@ def ingestion_state() -> List[Dict[str, Any]]:
             "signature_header": GITHUB_SIGNATURE_HEADER,
             "signature_scheme": "HMAC-SHA256 over the raw body, sha256= prefix",
             "event_header": GITHUB_EVENT_HEADER,
+            "delivery_header": GITHUB_DELIVERY_HEADER,
             "accepted_events": {
                 event: sorted(actions)
                 for event, actions in ACTIONABLE_GITHUB_EVENTS.items()
@@ -485,7 +647,11 @@ def ingestion_state() -> List[Dict[str, Any]]:
             "configured": bool(secret_for("linear")),
             "signature_header": LINEAR_SIGNATURE_HEADER,
             "signature_scheme": "HMAC-SHA256 over the raw body, bare hex digest",
-            "event_header": None,
-            "accepted_events": sorted(ACTIONABLE_LINEAR_EVENTS),
+            "event_header": LINEAR_EVENT_HEADER,
+            "delivery_header": LINEAR_DELIVERY_HEADER,
+            "accepted_events": {
+                resource: sorted(actions)
+                for resource, actions in LINEAR_RESOURCE_ACTIONS.items()
+            },
         },
     ]
