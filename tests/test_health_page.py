@@ -24,6 +24,8 @@ PLACEHOLDERS = (
     "{{MODE}}",
     "{{STORAGE_STATE}}",
     "{{STORAGE_REASON}}",
+    "{{READY_STATE}}",
+    "{{READY_REASON}}",
     "{{HOSTNAME}}",
     "{{PID}}",
     "{{ADDRESS}}",
