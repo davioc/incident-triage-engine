@@ -605,10 +605,13 @@ async def list_stored_reports(
 async def reports_summary(
     request: Request,
     limit: int = Query(
-        5,
+        20,
         ge=1,
         le=20,
-        description="How many recent reports to include beside the counts.",
+        description=(
+            "How many recent reports to include beside the counts. The dashboard shows "
+            "about ten of them and scrolls the rest."
+        ),
     ),
 ) -> Union[HTMLResponse, JSONResponse]:
     """The state the dashboard chip needs: whether anything is being kept, how many
@@ -617,6 +620,8 @@ async def reports_summary(
     Unlike ``/api/v1/reports``, this answers 200 when storage is disabled and names the
     reason. Its job is to report a state, not to list rows that do not exist; the listing
     endpoint keeps returning 503 so "not configured" stays distinguishable from "empty".
+    The default carries more rows than the notice shows: the list is capped in height, so
+    a scroll reveals the older ones without the notice growing past its own block.
     """
     state = storage_state()
 
@@ -837,6 +842,22 @@ GLASS_BORDER_CLASSES = "border border-white/80 dark:border-white/15"
 GLASS_RULE_CLASSES = "border-slate-900/10 dark:border-white/15"
 GLASS_ROW_CLASSES = "bg-slate-900/5 dark:bg-white/5"
 
+# A panel that sits *on* a glass panel needs a fill darker than the one it is standing on,
+# not the glass fill again. Two layers of ``bg-white/10`` stack into a box lighter than
+# anything around it, and the small mono lines inside it lose their contrast. The inset
+# fill sinks the way an input does, and keeps the slate hairline instead of the bright
+# panel edge, because its job is to read as recessed rather than as a raised card.
+GLASS_INSET_CLASSES = (
+    "bg-slate-900/5 dark:bg-slate-950/60"
+    " border border-slate-900/10 dark:border-white/15"
+)
+
+# The recent list inside the notice is a preview, so it is capped rather than allowed to
+# grow downward: a row is about 24px tall, so ``max-h-60`` shows ten of them and the rest
+# arrives by scrolling. `.glass-scroll` restates the scrollbar in the page's own tokens,
+# the same utility the log pane and the report area already carry.
+STORAGE_LIST_CLASSES = "max-h-60 overflow-y-auto glass-scroll"
+
 GLASS_SHADOW_CLASSES = (
     "inset-shadow-sm inset-shadow-white/90"
     " shadow-[0_8px_32px_0_rgba(31,38,135,0.12)]"
@@ -894,6 +915,12 @@ TEXT_TITLE_CLASSES = "font-heading font-semibold text-slate-800 dark:text-slate-
 TEXT_BODY_CLASSES = "text-slate-600 dark:text-slate-300"
 TEXT_LABEL_CLASSES = "text-slate-600 dark:text-slate-300"
 TEXT_META_CLASSES = "text-slate-500 dark:text-slate-400"
+# The meta voice laid on an inset fill. ``GLASS_INSET_CLASSES`` is darker than the
+# glass panel it stands on, so in light mode the inset is the *deeper* surface and
+# ``text-slate-500`` lands at 4.16:1 against it — under the floor for a 10px line.
+# Darkening one step brings that line to 6.58:1 while the dark theme keeps its
+# ``slate-400`` at 7.15:1.
+INSET_META_CLASSES = "text-slate-600 dark:text-slate-400"
 LINK_CLASSES = (
     "text-indigo-600 hover:text-indigo-700 dark:text-indigo-300"
     " dark:hover:text-indigo-200"
@@ -914,8 +941,10 @@ ESCALATION_CLASSES = (
 
 # The amber notice is a tinted panel, so it keeps its own fill and border rather than
 # inheriting the neutral glass ones; the same tint works in both themes and its text
-# darkens in light mode the way the rest of the surface does.
-AMBER_NOTE_CLASSES = "bg-amber-500/15 border-amber-500/25"
+# darkens in light mode the way the rest of the surface does. It sits on a glass column,
+# so the dark tint drops to `amber-500/10`: a tint laid over `dark:bg-white/10` lifts the
+# panel above the surface it is standing on, and a notice is meant to recede.
+AMBER_NOTE_CLASSES = "bg-amber-500/15 dark:bg-amber-500/10 border border-amber-500/25"
 AMBER_LABEL_CLASSES = "text-amber-700 dark:text-amber-200"
 AMBER_TEXT_CLASSES = "text-amber-700 dark:text-amber-200"
 AMBER_FLAG_CLASSES = "text-amber-600 dark:text-amber-400"
@@ -1023,7 +1052,13 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
     """The stored-report notice: a count chip plus the newest reports beside it.
 
     The root keeps ``id="storage-status"`` so the dashboard can refresh this fragment
-    after an analysis swaps a new report in.
+    after an analysis swaps a new report in. It is an inset block
+    (``GLASS_INSET_CLASSES``), not a glass panel: it is standing inside the glass output
+    column, and repeating that fill would stack two layers into a box lighter than the
+    column itself. The recent list scrolls in place at about ten rows, so a busy database
+    cannot push the report area down. Its small meta lines take ``INSET_META_CLASSES``,
+    one step darker than the page's meta voice, because the inset is the deeper surface
+    in light mode.
     """
     if not payload["enabled"]:
         reason = _esc(
@@ -1035,8 +1070,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         return (
             '<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 flex '
             "items-center justify-between gap-3 "
-            f"{AMBER_NOTE_CLASSES} {GLASS_SATURATE_CLASSES} backdrop-blur-sm"
-            f" {GLASS_SHADOW_CLASSES}>"
+            f"{AMBER_NOTE_CLASSES}>"
             f'<span class="text-xs uppercase tracking-wider {AMBER_LABEL_CLASSES}">'
             "No report history</span>"
             f'<span class="text-xs {AMBER_TEXT_CLASSES} break-all">'
@@ -1047,7 +1081,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
     degraded_note = (
         f'<span class="{AMBER_FLAG_CLASSES}">{degraded} degraded</span>'
         if degraded
-        else f'<span class="{TEXT_META_CLASSES}">none degraded</span>'
+        else f'<span class="{INSET_META_CLASSES}">none degraded</span>'
     )
 
     rows: List[str] = []
@@ -1070,17 +1104,17 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
             f'<a class="{LINK_CLASSES} truncate" target="_blank" '
             f'href="/api/v1/reports/{_esc(entry.get("id", ""))}">'
             f'{_esc(entry.get("title", "Untitled report"))}</a></span>'
-            f'<span class="font-mono text-[10px] {TEXT_META_CLASSES} shrink-0">'
+            f'<span class="font-mono text-[10px] {INSET_META_CLASSES} shrink-0">'
             f"{origin} &middot; {_stamp(entry.get('created_at'))}</span></div>"
         )
 
     body = "".join(rows) or (
-        f'<p class="text-xs {TEXT_META_CLASSES}">Nothing stored yet. An analysis writes '
+        f'<p class="text-xs {INSET_META_CLASSES}">Nothing stored yet. An analysis writes '
         "a row while storage is enabled.</p>"
     )
 
     return (
-        f'<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 {GLASS_PANEL_CLASSES}">'
+        f'<div id="storage-status" class="rounded-lg px-3 py-2 mb-4 {GLASS_INSET_CLASSES}">'
         '<div class="flex items-center justify-between gap-3 mb-2 pb-2 '
         f'border-b {GLASS_RULE_CLASSES}">'
         f'<span class="text-xs uppercase tracking-wider {TEXT_EYEBROW_CLASSES}">'
@@ -1090,7 +1124,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         f'<a class="{LINK_CLASSES} underline decoration-slate-400'
         ' dark:decoration-slate-600" target="_blank" '
         'href="/api/v1/reports">all</a></span></div>'
-        f"{body}</div>"
+        f'<div class="{STORAGE_LIST_CLASSES}">{body}</div></div>'
     )
 
 

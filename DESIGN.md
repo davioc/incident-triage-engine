@@ -140,14 +140,34 @@ and model that produced them, and their timestamp. When storage is disabled the 
 element says so and names the reason, so the absence is explained instead of looking like
 an empty panel.
 
-It is filled on page load and refreshed after each analysis. There is no polling: the
-page dispatches `storage-refresh` when the triage request completes, and the element
-fetches the fragment again. A notice that refreshed on a timer would show a number
-changing for no reason.
+It is an inset block (`GLASS_INSET_CLASSES`), not a glass panel. It stands inside the glass
+output column, and repeating that column's fill stacks two `bg-white/10` layers into a box
+lighter than anything around it — which is what made the small mono lines on its rows
+unreadable in dark mode. It carries the slate hairline border instead of the bright panel
+edge, so it reads as recessed rather than raised, and the amber disabled state drops to
+`dark:bg-amber-500/10` for the same reason. Measured in a browser, the inset sits at
+`rgb(12,17,33)` against the column's `rgb(28,31,48)` in dark mode, and its mono line reads
+at 7.15:1 where the stacked fill gave 4.82:1.
+
+Its meta lines take `INSET_META_CLASSES` rather than `TEXT_META_CLASSES`. An inset is the
+*deeper* surface in light mode, so the page's meta voice drops to 4.16:1 against it — below
+the floor for a 10px line — and `text-slate-600` restores it to 6.58:1. Dark mode keeps
+`slate-400`, where the inset is deep enough to hold 7.15:1 on its own.
+
+It is filled on page load and refreshed after each analysis. There is no polling: when
+the triage request completes the page asks htmx for the notice again with `htmx.ajax`,
+which swaps in the fragment carrying the new row. A custom event on the notice is not
+the mechanism — the notice swaps itself with `outerHTML`, and htmx leaves its triggers
+on the element it replaced rather than installing them on the one that came back, so an
+event fired there after a swap reaches nothing and the count keeps whatever the page load
+showed. A notice that refreshed on a timer would show a number changing for no reason.
 
 The counts come from `report_counts()` in the repository, which reads two counts instead
-of pulling every stored payload. The recent rows come from `list_reports()` with a small
-limit, newest first, so the notice is a preview and not a summary of the whole table.
+of pulling every stored payload. The recent rows come from `list_reports()`, newest first,
+with a default limit of 20, so the notice is a preview and not a summary of the whole
+table. About ten rows show at the notice's own row height and the rest arrives by
+scrolling in `.glass-scroll`; a list that grew without a cap pushed the report area down
+the page as the database filled up.
 
 ## The visual baseline
 
@@ -204,6 +224,13 @@ A separator *inside* a panel is still `GLASS_RULE_CLASSES`
 panel is `GLASS_ROW_CLASSES`. A bright edge and a quiet separator are different jobs: a
 white hairline inside a near-white fill separates nothing.
 
+A block that stands *on* a glass panel gets the inset fill instead of the glass fill
+again. `GLASS_INSET_CLASSES` is `bg-slate-900/5` in light and `dark:bg-slate-950/60` in
+dark with a slate hairline border — the same sinking an input uses — and no sheen, no
+saturate and no drop shadow. Two glass fills stack, so a notice written with
+`GLASS_PANEL_CLASSES` inside a glass column reads lighter than the column it is in, and
+`TEXT_META_CLASSES` text on that stack is the copy that goes unread.
+
 Controls sit on the glass rather than beside it, spelled as tokens in
 `src/api/routes.py` and identically in `src/web/index.html`:
 
@@ -236,8 +263,8 @@ hue rather than two competing ones.
 Severity chips keep their classes untouched under any surface treatment, so a label's
 meaning does not change with the surface it sits on; the amber notice keeps its own
 translucent tint (`AMBER_NOTE_CLASSES`) rather than inheriting the neutral glass ones, and
-takes the saturate and shadow of the material without the white sheen, which would wash
-the tint out. Text on a glass fill is themed
+gives up the material's sheen, saturate and drop shadow — a tinted notice is meant to sit
+into the surface, and a shadow lifts it out of it. Text on a glass fill is themed
 (`TEXT_TITLE_CLASSES`, `TEXT_BODY_CLASSES`, `TEXT_LABEL_CLASSES`, `TEXT_META_CLASSES`)
 because the light fill is near-white and the dark theme's body text would not read on it.
 
@@ -351,7 +378,9 @@ in the stylesheet block of `src/web/index.html` restates them in the tokens the 
 uses: a thin channel, a transparent track so the fill shows through it, and a thumb in the hue of
 the primary action — indigo-600 tinted in light, indigo-300 tinted in dark — so the button, the
 links, the orb and the scrollbars are one control color instead of three plus a grey. A hairline
-on the thumb gives it an edge the way a panel has one.
+on the thumb gives it an edge the way a panel has one. The stored-report notice carries it on its
+recent list, where the rows are capped at about ten lines: a scrollbar there is what makes the
+older rows reachable without the notice growing down the page.
 
 **The thumb is a tint of the action's hue, not the action's fill.** The pressed *Analyze & Triage
 Payload* button carries solid indigo-600 with white copy, and that solid fill is the page's focal

@@ -324,10 +324,19 @@
 
             <!-- Stored-report notice: rendered by /api/v1/reports/summary so the chip and
                  the recent list live in one place. Filled on page load and refreshed after
-                 an analysis, never polled. -->
+                 an analysis by the script at the foot of the page, never polled. It asks
+                 for that second fetch through htmx.ajax rather than a custom event on this
+                 element: the notice swaps itself with outerHTML, and htmx does not install
+                 triggers on the replacement, so an event fired here after a swap reaches
+                 nothing. Its fill is GLASS_INSET_CLASSES in src/api/routes.py rather than
+                 the glass fill this column already carries: a second layer of bg-white/10
+                 stacks into a box lighter than the column around it, and the small mono
+                 rows inside it lose their contrast. The list is capped at about ten rows
+                 and scrolls with .glass-scroll, so older rows come into view instead of
+                 pushing the report area down. -->
             <div id="storage-status"
                  hx-get="/api/v1/reports/summary"
-                 hx-trigger="load, storage-refresh"
+                 hx-trigger="load"
                  hx-target="this"
                  hx-swap="outerHTML"></div>
 
@@ -445,13 +454,18 @@
         });
 
         // An analysis either stores a row or names why it did not, so the notice is
-        // refreshed once per triage rather than on a timer.
+        // refreshed once per triage rather than on a timer. htmx.ajax is the call that
+        // actually lands: the notice replaces itself with outerHTML, and htmx installs
+        // triggers on the element it swapped out, not on the one that came back, so a
+        // custom event on the notice after a swap has no listener.
         document.addEventListener('htmx:afterRequest', (event) => {
             const target = event.detail && event.detail.target;
             if (target && target.id === 'triage-results') {
-                document.getElementById('storage-status')?.dispatchEvent(
-                    new CustomEvent('storage-refresh')
-                );
+                if (!document.getElementById('storage-status')) return;
+                window.htmx.ajax('GET', '/api/v1/reports/summary', {
+                    target: '#storage-status',
+                    swap: 'outerHTML',
+                });
             }
         });
 
