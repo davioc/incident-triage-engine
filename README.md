@@ -116,6 +116,7 @@ scripts/capture_dashboard.py    # Playwright: screenshot the dashboard from a li
 docs/runbooks/*.md    # Remediation runbooks indexed for retrieval
 docs/adr/             # Architecture decision records (pipeline, database choice)
 docs/images/          # One screenshot per release
+docs/release-notes.md # What each release changed for someone using the service
 tests/                # pytest suite (parser, schema, llm client, engine, api, webhooks, cli, db)
 Dockerfile            # API + dashboard image (non-root, ONNX model pre-warmed)
 docker-compose.yml    # app + Postgres + optional Ollama profile + data volumes
