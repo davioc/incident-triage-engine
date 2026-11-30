@@ -322,13 +322,20 @@ are refused with `413` before parsing) and `WEBHOOK_DELIVERY_MEMORY` (how many d
 are remembered for redelivered events).
 
 Point a GitHub webhook at `POST /api/v1/webhooks/github` with the *issues* and *issue
-comment* events, and a Linear webhook at `POST /api/v1/webhooks/linear`. Signing is
-HMAC-SHA256 over the raw body: GitHub sends it in `x-hub-signature-256` prefixed with
-`sha256=`, Linear sends the bare hex digest in `linear-signature`. A signed event that is
-not worth triaging — a GitHub `ping`, an `issues` `closed` action, a Linear type this
-service does not read — answers `200` with a reason, because a sender retries a `4xx` and
-one ping would become a dozen requests. A delivery id already handled answers `200` with
-`duplicate: true` and no analyzer call.
+comment* events. Point a Linear webhook at `POST /api/v1/webhooks/linear` with the
+*Issues* and *Comments* resources ticked: Linear subscribes by resource, so ticking
+*Issues* delivers every action on it and the action is what decides what this service
+does. Signing is HMAC-SHA256 over the raw body: GitHub sends it in `x-hub-signature-256`
+prefixed with `sha256=`, Linear sends the bare hex digest in `linear-signature`. Linear
+names the resource in `Linear-Event` and the delivery id in `Linear-Delivery`, and posts
+a flat object where `type` is the resource, `action` is what happened and `data` is the
+entity. A new issue and a new comment are triaged; an issue update is triaged only when
+the priority, state, label or description changed, so correcting a title does not produce
+another report for the same issue. A signed event that is not worth triaging — a GitHub
+`ping`, an `issues` `closed` action, a Linear `IssueLabel` delivery, a deleted issue —
+answers `200` with a reason, because a sender retries a `4xx` and one ping would become a
+dozen requests. A delivery id already handled answers `200` with `duplicate: true` and no
+analyzer call.
 
 The contract itself is readable without a secret:
 
@@ -344,6 +351,17 @@ sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET" 
 curl -X POST "http://127.0.0.1:8001/api/v1/webhooks/github" \
   -H "content-type: application/json" -H "x-github-event: issues" \
   -H "x-github-delivery: demo-1" -H "x-hub-signature-256: $sig" \
+  --data-binary "$body"
+```
+
+The Linear endpoint in the shape Linear posts, with the digest unprefixed:
+
+```bash
+body='{"action":"create","type":"Issue","webhookId":"demo-2","data":{"identifier":"SEA-8","title":"checkout keeps failing","priorityLabel":"High","labels":[{"name":"incident"}],"team":{"key":"SEA","name":"Seatree"},"createdAt":"2026-11-28T04:00:00Z","description":"```text\n2026-11-28 04:00:01 [ERROR] 500 820ms - checkout-service upstream timeout\n```"}}'
+sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$LINEAR_WEBHOOK_SECRET" | awk '{print $2}')
+curl -X POST "http://127.0.0.1:8001/api/v1/webhooks/linear" \
+  -H "content-type: application/json" -H "linear-event: Issue" \
+  -H "linear-delivery: demo-2" -H "linear-signature: $sig" \
   --data-binary "$body"
 ```
 
