@@ -19,6 +19,7 @@ from src.config import settings
 from src.schema import IncidentReport, LogAnomaly, SeverityLevel
 from src.webhooks import (
     DeliveryLedger,
+    IgnoredEvent,
     delivery_ledger,
     extract_log_lines,
     normalize_github_event,
@@ -61,6 +62,111 @@ LINEAR_ISSUE_BODY = {
     },
 }
 
+# Deliveries built from captured Linear payloads, with the personal fields -
+# actor emails, avatar URLs and workspace URLs - replaced by placeholders. The
+# shape is what these tests care about: Linear posts a flat object, names the
+# resource in ``Linear-Event`` and puts the delivery id in ``Linear-Delivery``.
+ORG = "00000000-0000-0000-0000-000000000000"
+ISSUE_DATA = {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "number": 8,
+    "identifier": "SEA-8",
+    "title": "Checkout latency spike",
+    "priority": 2,
+    "priorityLabel": "High",
+    "labels": [{"id": "33333333-3333-3333-3333-333333333333", "name": "incident"}],
+    "team": {"id": ORG, "key": "SEA", "name": "Seatree"},
+    "state": {"type": "backlog", "name": "Backlog"},
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "url": "https://linear.example.test/seatree/issue/SEA-8",
+}
+
+LINEAR_ISSUE_CREATE = {
+    "action": "create",
+    "type": "Issue",
+    "organizationId": ORG,
+    "webhookId": "11111111-1111-1111-1111-111111111111",
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "identifier": "SEA-8",
+    "title": "Checkout latency spike",
+    "url": "https://linear.example.test/seatree/issue/SEA-8",
+    "data": {**ISSUE_DATA, "description": "burst:\n\n```\n" + LOG_LINE + "\n```\n"},
+}
+
+# An update Linear sent after the priority moved from Medium to High. What
+# changed arrives in ``updatedFrom``.
+LINEAR_ISSUE_PRIORITY_UPDATE = {
+    "action": "update",
+    "type": "Issue",
+    "organizationId": ORG,
+    "webhookId": "44444444-4444-4444-4444-444444444444",
+    "identifier": "SEA-8",
+    "title": "Checkout latency spike",
+    "priority": 2,
+    "priorityLabel": "High",
+    "updatedFrom": {
+        "updatedAt": "2026-11-29T00:10:00.000Z",
+        "priority": 3,
+        "priorityLabel": "Medium",
+        "stateId": "66666666-6666-6666-6666-666666666666",
+    },
+    "data": {**ISSUE_DATA, "description": "Raised after the on-call page went out."},
+}
+
+# The same issue with only its title edited, which is why an update is not
+# automatically worth another report.
+LINEAR_ISSUE_TITLE_UPDATE = {
+    "action": "update",
+    "type": "Issue",
+    "organizationId": ORG,
+    "webhookId": "55555555-5555-5555-5555-555555555555",
+    "identifier": "SEA-8",
+    "title": "Checkout latency spike on the EU storefront",
+    "updatedFrom": {
+        "updatedAt": "2026-11-29T00:20:00.000Z",
+        "title": "Checkout latency spike",
+    },
+    "data": ISSUE_DATA,
+}
+
+LINEAR_COMMENT_CREATE = {
+    "action": "create",
+    "type": "Comment",
+    "organizationId": ORG,
+    "webhookId": "77777777-7777-7777-7777-777777777777",
+    "data": {
+        "id": "88888888-8888-8888-8888-888888888888",
+        "body": "```\n" + LOG_LINE + "\n```",
+        "createdAt": "2026-11-29T00:30:00.000Z",
+        "issue": {
+            "identifier": "SEA-8",
+            "title": "Checkout latency spike",
+            "priority": 2,
+            "priorityLabel": "High",
+            "labels": [{"name": "incident"}],
+            "team": {"key": "SEA", "name": "Seatree"},
+            "state": {"type": "backlog", "name": "Backlog"},
+        },
+    },
+}
+
+LINEAR_ISSUE_DELETE = {
+    "action": "delete",
+    "type": "Issue",
+    "organizationId": ORG,
+    "webhookId": "99999999-9999-9999-9999-999999999999",
+    "identifier": "SEA-8",
+    "data": ISSUE_DATA,
+}
+
+LINEAR_LABEL_CREATE = {
+    "action": "create",
+    "type": "IssueLabel",
+    "organizationId": ORG,
+    "webhookId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "data": {"id": ORG, "name": "incident"},
+}
+
 
 def signature(body: bytes, secret: str = SECRET, prefix: str = "") -> str:
     """The digest a sender would send, in the header form that source uses."""
@@ -84,12 +190,20 @@ def github_headers(
 
 
 def linear_headers(
-    body: bytes, signature_value: Optional[str] = None
+    body: bytes,
+    signature_value: Optional[str] = None,
+    event: Optional[str] = None,
+    delivery: Optional[str] = None,
 ) -> Dict[str, str]:
-    return {
+    headers = {
         "linear-signature": signature_value or signature(body),
         "content-type": "application/json",
     }
+    if event:
+        headers["Linear-Event"] = event
+    if delivery:
+        headers["Linear-Delivery"] = delivery
+    return headers
 
 
 @pytest.fixture(autouse=True)
@@ -270,6 +384,216 @@ def test_linear_comment_body_is_read_as_the_event_text():
     outcome = normalize_linear_event(payload)
     assert outcome.log_lines == [LOG_LINE]
     assert outcome.synthesized is False
+
+
+# --- the flat delivery shape Linear posts today ------------------------------------
+
+
+def test_a_real_issue_delivery_is_triaged():
+    body = json.dumps(LINEAR_ISSUE_CREATE).encode("utf-8")
+    response = client.post(
+        "/api/v1/webhooks/linear",
+        content=body,
+        headers=linear_headers(body, event="Issue", delivery="del-9"),
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ingested"] is True
+    assert payload["event_type"] == "issue_created"
+    assert payload["subject"] == "SEA-8: Checkout latency spike"
+    assert payload["delivery_id"] == "del-9"
+    assert payload["metadata"]["webhook"]["synthesized_from_event"] is False
+    assert payload["normalized_logs"] == [LOG_LINE]
+
+
+def test_a_pasted_burst_is_taken_as_is_and_a_description_becomes_one_line():
+    burst = normalize_linear_event(LINEAR_ISSUE_CREATE, "Issue", "del-10")
+    assert burst.synthesized is False
+    assert burst.log_lines == [LOG_LINE]
+
+    numbered = {
+        "action": "create",
+        "type": "Issue",
+        "webhookId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "data": {
+            **ISSUE_DATA,
+            "priorityLabel": None,
+            "priority": 1,
+            "labels": [],
+            "description": "No log block, only a description.",
+        },
+    }
+    outcome = normalize_linear_event(numbered, "Issue", "del-11")
+    assert outcome.synthesized is True
+    assert "[ERROR] 500 0ms" in outcome.raw_logs
+    assert outcome.delivery_id == "del-11"
+
+
+def test_the_payload_webhook_id_is_used_when_no_delivery_header_arrives():
+    outcome = normalize_linear_event(LINEAR_ISSUE_CREATE, "Issue", None)
+    assert outcome.delivery_id == "11111111-1111-1111-1111-111111111111"
+
+
+def test_the_team_names_the_service_on_a_synthesized_line():
+    outcome = normalize_linear_event(LINEAR_ISSUE_PRIORITY_UPDATE, "Issue", "del-12")
+    assert "linear-sea" in outcome.raw_logs
+
+
+def test_a_comment_is_read_from_the_issue_it_answers():
+    outcome = normalize_linear_event(LINEAR_COMMENT_CREATE, "Comment", "del-13")
+    assert outcome.event_type == "issue_comment_created"
+    assert outcome.subject == "SEA-8: comment on SEA-8"
+    assert outcome.log_lines == [LOG_LINE]
+    assert outcome.synthesized is False
+
+
+def test_the_header_names_the_resource_when_the_payload_does_not():
+    payload = {
+        key: value for key, value in LINEAR_ISSUE_CREATE.items() if key != "type"
+    }
+    outcome = normalize_linear_event(payload, "Issue", "del-14")
+    assert outcome.event_type == "issue_created"
+
+
+def test_a_priority_change_re_triages_the_issue():
+    body = json.dumps(LINEAR_ISSUE_PRIORITY_UPDATE).encode("utf-8")
+    response = client.post(
+        "/api/v1/webhooks/linear",
+        content=body,
+        headers=linear_headers(body, event="Issue", delivery="del-15"),
+    )
+    payload = response.json()
+    assert payload["ingested"] is True
+    assert payload["event_type"] == "issue_updated"
+    assert payload["metadata"]["webhook"]["normalized_line_count"] == 1
+
+
+def test_a_title_edit_is_answered_without_another_report():
+    body = json.dumps(LINEAR_ISSUE_TITLE_UPDATE).encode("utf-8")
+    response = client.post(
+        "/api/v1/webhooks/linear",
+        content=body,
+        headers=linear_headers(body, event="Issue", delivery="del-16"),
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ingested"] is False
+    assert payload["event_type"] == "issue_updated"
+    assert payload["delivery_id"] == "del-16"
+    assert "changed nothing" in payload["reason"]
+    assert "title" in payload["reason"]
+    assert payload.get("incident_report") is None
+
+
+def test_a_priority_number_outside_the_table_reads_as_a_reported_problem():
+    outcome = normalize_linear_event(
+        {
+            "action": "create",
+            "type": "Issue",
+            "data": {
+                **ISSUE_DATA,
+                "priorityLabel": None,
+                "priority": 9,
+                "labels": [],
+                "description": "No log block here.",
+            },
+        },
+        "Issue",
+        "del-23",
+    )
+    assert "[WARN] 500" in outcome.raw_logs
+
+
+def test_a_delivery_without_a_data_object_is_answered_as_ignored():
+    outcome = normalize_linear_event(
+        {"action": "create", "type": "Issue"}, "Issue", "del-20"
+    )
+    assert isinstance(outcome, IgnoredEvent)
+    assert "carried no data object" in outcome.reason
+
+
+def test_an_update_that_names_no_changed_fields_is_answered_as_ignored():
+    outcome = normalize_linear_event(
+        {"action": "update", "type": "Issue", "data": ISSUE_DATA}, "Issue", "del-21"
+    )
+    assert isinstance(outcome, IgnoredEvent)
+    assert "changed nothing" in outcome.reason
+
+
+def test_a_comment_without_its_issue_still_reads_the_body():
+    outcome = normalize_linear_event(
+        {
+            "action": "create",
+            "type": "Comment",
+            "webhookId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+            "data": {
+                "id": "comment-1",
+                "body": "```\n" + LOG_LINE + "\n```",
+                "createdAt": "2026-11-29T00:40:00.000Z",
+            },
+        },
+        "Comment",
+        "del-22",
+    )
+    assert outcome.subject == "comment-1: comment on untitled issue"
+    assert outcome.log_lines == [LOG_LINE]
+
+
+def test_the_envelope_shape_without_a_readable_data_object_is_ignored():
+    outcome = normalize_linear_event(
+        {
+            "type": "webhook",
+            "event": {"type": "issue_created", "id": "evt-3", "data": "text"},
+        }
+    )
+    assert isinstance(outcome, IgnoredEvent)
+    assert "carried no data object" in outcome.reason
+
+
+def test_a_deleted_issue_is_ignored():
+    outcome = normalize_linear_event(LINEAR_ISSUE_DELETE, "Issue", "del-17")
+    assert isinstance(outcome, IgnoredEvent)
+    assert outcome.event_type == "issue_delete"
+    assert "not ingested" in outcome.reason
+
+
+def test_a_resource_that_is_not_an_issue_is_answered_as_ignored():
+    body = json.dumps(LINEAR_LABEL_CREATE).encode("utf-8")
+    response = client.post(
+        "/api/v1/webhooks/linear",
+        content=body,
+        headers=linear_headers(body, event="IssueLabel", delivery="del-18"),
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["event_type"] == "issuelabel"
+    assert "not ingested" in payload["reason"]
+    assert payload.get("incident_report") is None
+
+
+def test_a_redelivered_delivery_is_not_run_twice():
+    body = json.dumps(LINEAR_ISSUE_CREATE).encode("utf-8")
+    headers = linear_headers(body, event="Issue", delivery="del-19")
+    assert (
+        client.post("/api/v1/webhooks/linear", content=body, headers=headers).json()[
+            "ingested"
+        ]
+        is True
+    )
+    again = client.post("/api/v1/webhooks/linear", content=body, headers=headers).json()
+    assert again["ingested"] is False
+    assert again["duplicate"] is True
+
+
+def test_the_older_envelope_shape_still_lands():
+    body = json.dumps(LINEAR_ISSUE_BODY).encode("utf-8")
+    response = client.post(
+        "/api/v1/webhooks/linear", content=body, headers=linear_headers(body)
+    )
+    payload = response.json()
+    assert payload["ingested"] is True
+    assert payload["event_type"] == "issue_created"
+    assert payload["delivery_id"] == "evt-3f9a"
 
 
 def test_fenced_lines_are_not_counted_twice():
@@ -471,8 +795,16 @@ def test_webhook_contract_lists_both_sources_and_the_policy():
     assert by_source["github"]["configured"] is True
     assert by_source["github"]["signature_header"] == "x-hub-signature-256"
     assert by_source["github"]["accepted_events"]["issues"] == ["opened", "reopened"]
+    assert by_source["github"]["delivery_header"] == "x-github-delivery"
     assert by_source["linear"]["signature_header"] == "linear-signature"
-    assert "issue_created" in by_source["linear"]["accepted_events"]
+    assert by_source["linear"]["event_header"] == "linear-event"
+    assert by_source["linear"]["delivery_header"] == "linear-delivery"
+    # Linear subscribes by resource, so the contract names resources with their
+    # actions instead of inventing event names Linear never sends.
+    assert by_source["linear"]["accepted_events"] == {
+        "issue": ["create", "update"],
+        "comment": ["create"],
+    }
     assert data["policy"]["bad_signature"] == "403, before the body is parsed"
 
 

@@ -96,15 +96,16 @@ The order these endpoints answer in is the contract:
    body from ever reaching an analyzer.
 4. **Readable.** Signed but not readable JSON answers 400 naming what was unreadable.
 5. **Actionable.** A signed event that carries nothing to analyse answers 200 with a
-   reason: GitHub `ping`, `issues` actions other than `opened` and `reopened`, and Linear
-   types outside `issue_created`, `issue_updated` and `issue_comment_created`. A sender
-   treats a 4xx as a failed delivery and retries it, so refusing a ping would turn one ping
-   into a dozen requests.
+   reason: GitHub `ping`, `issues` actions other than `opened` and `reopened`, Linear
+   resources other than `Issues` and `Comments`, `create` actions on those resources
+   aside, and an `Issues` update whose `updatedFrom` touched nothing this triage reads —
+   priority, state, label or description. A sender treats a 4xx as a failed delivery and
+   retries it, so refusing a ping would turn one ping into a dozen requests.
 6. **Already handled.** A delivery id seen before answers 200 with `duplicate: true` and no
-   analyzer call. GitHub's `x-github-delivery` header is the key, Linear's event id is
-   theirs, and when neither is present the digest of the body stands in. Ids are kept in a
-   bounded ledger (`WEBHOOK_DELIVERY_MEMORY`, 200 by default) so a long-lived server does
-   not grow without limit.
+   analyzer call. GitHub's `x-github-delivery` header is the key and Linear's
+   `Linear-Delivery` header theirs; each falls back to the id in the payload and then to the
+   digest of the body. Ids are kept in a bounded ledger (`WEBHOOK_DELIVERY_MEMORY`, 200 by
+   default) so a long-lived server does not grow without limit.
 
 A tracker event is not a log line. When a payload carries no lines the parser already
 accepts, the adapter synthesizes one: the level and status come from the issue's labels
