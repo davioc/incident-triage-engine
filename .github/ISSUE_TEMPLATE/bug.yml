@@ -38,11 +38,12 @@ body:
     validations:
       required: true
   - type: textarea
-    id: right-behaviour
+    id: right-behavior
     attributes:
       label: What would make it right
       description: >-
-        State the behaviour you expect. If a merged commit already fixed this, name the commit
+        State the behavior you expect. If a merged commit already fixed this, name the commit
         so the report stays findable without reading through commit messages.
     validations:
       required: true
+

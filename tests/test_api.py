@@ -592,7 +592,7 @@ def test_summary_fragment_names_disabled_storage():
 
 def test_the_storage_notice_is_a_sentence_not_a_metric():
     """DESIGN.md reserves mono for metrics, timestamps and ids. The notice's reason is a
-    sentence about what to do, so it takes the page's body voice. Amber stays: colour is
+    sentence about what to do, so it takes the page's body voice. Amber stays: color is
     what says the database is not running."""
     fragment = client.get("/api/v1/reports/summary", headers=DASHBOARD_HEADERS)
     reason = next(line for line in fragment.text.splitlines() if "DATABASE_URL" in line)

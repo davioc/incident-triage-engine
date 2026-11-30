@@ -336,11 +336,11 @@ def test_github_issue_without_logs_becomes_one_parseable_line():
     assert outcome.raw_logs.startswith("2026-11-28 04:00:00 [ERROR] 500 0ms - ")
 
 
-def test_unlabelled_issue_does_not_claim_a_failure():
+def test_unlabeled_issue_does_not_claim_a_failure():
     payload = {
         "action": "opened",
         "repository": {"name": "payments-api"},
-        "issue": {"number": 8, "title": "odd behaviour", "labels": [], "body": ""},
+        "issue": {"number": 8, "title": "odd behavior", "labels": [], "body": ""},
     }
     outcome = normalize_github_event("issues", payload, delivery_id="del-3")
     assert "[WARN] 500" in outcome.raw_logs
@@ -719,7 +719,7 @@ def test_linear_issue_is_triaged():
     assert data["metadata"]["webhook"]["normalized_line_count"] == 1
 
 
-def test_a_redelivered_delivery_does_not_analyse_again():
+def test_a_redelivered_delivery_does_not_analyze_again():
     body = json.dumps(GITHUB_ISSUE_BODY).encode("utf-8")
     headers = github_headers(body, delivery="del-repeat")
     with patch("src.api.routes.engine") as mock_engine:

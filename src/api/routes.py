@@ -820,7 +820,7 @@ SEVERITY_CHIP_CLASSES = {
 # column, the report card and the stored-report notice. Five tokens carry it, spelled the
 # same here and in ``src/web/index.html``: a fill of ``bg-white/25`` in light, where a
 # heavier fill reads as a card rather than a surface, and ``bg-white/10`` in dark; a
-# saturated backdrop so the blur behind a light panel picks up colour instead of grey; a
+# saturated backdrop so the blur behind a light panel picks up color instead of grey; a
 # diagonal sheen; a bright edge in light and a quiet one in dark; and a drop shadow
 # tinted with the accent rather than a grey smudge. Severity chips keep their classes
 # untouched under any surface treatment.
@@ -878,7 +878,7 @@ INPUT_CLASSES = (
 
 # Text follows one scale: an indigo eyebrow above a section, a header that fades from the
 # top edge so it reads as glass rather than ink, solid subheaders that anchor blocks, and
-# softer body copy so the bright headers stand out. Colour is spelled for both themes;
+# softer body copy so the bright headers stand out. Color is spelled for both themes;
 # size and weight are set where the class is applied, so a token never fights the font
 # size of the line it sits on.
 TEXT_EYEBROW_CLASSES = (
@@ -953,7 +953,7 @@ NAV_ACTIVE_CSS = (
     " }"
 )
 
-# One dot, coloured from the health facts instead of hard-coded in the template: emerald
+# One dot, colored from the health facts instead of hard-coded in the template: emerald
 # when the deployment answers and keeps its reports, amber when something is off --
 # disabled storage counts as degraded -- and slate when the facts could not be read at
 # all. Pulse is reserved for healthy, so motion means live rather than decorative.
@@ -981,7 +981,7 @@ def render_api_reference(paths: Dict[str, Any]) -> str:
 
     Only ``/api/v1`` is listed: the served pages are surfaces, not part of the contract,
     and listing them would put two kinds of thing in one list. The summary is whatever the
-    endpoint's own docstring says, so this page cannot describe behaviour the code changed.
+    endpoint's own docstring says, so this page cannot describe behavior the code changed.
     """
     rows: List[str] = []
     for path, operations in sorted(paths.items()):

@@ -28,6 +28,7 @@ body:
       label: How it would be tested
       description: >-
         The suite runs offline: no API keys, no model download, no database service. Say how the
-        new behaviour would be covered without a live provider, and whether it needs a migration.
+        new behavior would be covered without a live provider, and whether it needs a migration.
     validations:
       required: true
+

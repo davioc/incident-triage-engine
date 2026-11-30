@@ -1,4 +1,4 @@
-"""Database-backed storage for analysed triage reports.
+"""Database-backed storage for analyzed triage reports.
 
 The repository layer is dialect-agnostic: production runs on Postgres and the test
 suite runs the same code against SQLite in memory (see
