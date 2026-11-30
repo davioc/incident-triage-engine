@@ -203,6 +203,11 @@ address typed into the browser. The application provides:
 - Sample log burst: `GET /api/v1/sample_logs?size=small|medium|large` — plain text the
   dashboard's size chips load into the input pane, drawn fresh per request, described
   under "The sample burst" in `DESIGN.md`
+- Triage metadata: next to the counts, `POST /api/v1/triage` returns
+  `metadata.context_lines_sent`, `metadata.error_lines_beyond_context`,
+  `metadata.anomaly_source` and `metadata.anomalies_backfilled`, so a report says how much
+  of the stream the model read and whether the anomaly rows came from the model or from the
+  filtered log lines
 
 `TRIAGE_MODE` defaults to `mock` when unset, so the dashboard analyzes logs offline with
 the heuristic analyzer. Note that the committed root `.env` currently sets

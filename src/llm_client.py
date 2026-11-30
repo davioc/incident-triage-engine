@@ -139,7 +139,11 @@ class StructuredLogAnalyzer:
                 "You are a Senior Site Reliability Engineer (SRE) assisting with incident response. "
                 "Analyze the provided log stream, identify root causes, extract critical anomalies, "
                 f"and respond with a single JSON object matching the `{REPORT_TOOL_NAME}` schema. "
-                "Only claim services and causes that the log lines support."
+                "Fill every field before you stop. In affected_services, name every service or "
+                "component that appears in an error line. In anomalies, list up to five distinct "
+                "failures, each quoting the exact log line that shows it. Neither list may be empty "
+                "when the stream contains error lines. Only claim services and causes that the log "
+                "lines support."
             )
             request_kwargs = {
                 "response_format": {
@@ -156,7 +160,11 @@ class StructuredLogAnalyzer:
                 "You are a Senior Site Reliability Engineer (SRE) assisting with incident response. "
                 "Analyze the provided log stream, identify root causes, extract critical anomalies, "
                 f"and output a structured incident report by calling the `{REPORT_TOOL_NAME}` tool. "
-                "Only claim services and causes that the log lines support."
+                "Fill every field before you stop. In affected_services, name every service or "
+                "component that appears in an error line. In anomalies, list up to five distinct "
+                "failures, each quoting the exact log line that shows it. Neither list may be empty "
+                "when the stream contains error lines. Only claim services and causes that the log "
+                "lines support."
             )
             request_kwargs = {
                 "tools": [
