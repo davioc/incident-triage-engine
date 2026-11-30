@@ -3,7 +3,6 @@ Dashboard application: serves src/web/index.html at / and mounts the shared
 /api/v1 router (health + triage) from src/api/routes.py.
 """
 
-import logging
 import sys
 from pathlib import Path
 from typing import Dict, Optional
@@ -12,9 +11,6 @@ from dotenv import load_dotenv
 
 # Read .env from root directory and populate os.environ
 load_dotenv()
-
-# Surface engine/analyzer warnings (unparseable lines, degraded analysis) in dev runs.
-logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # Ensures the project root is ALWAYS in Python's search path, so the imports below
 # resolve whether uvicorn or a plain interpreter starts this module.
@@ -30,6 +26,11 @@ from src.api.routes import render_api_reference  # noqa: E402
 from src.api.routes import router as api_router  # noqa: E402
 from src.api.webhooks import router as webhook_router  # noqa: E402
 from src.config import settings  # noqa: E402
+from src.telemetry import attach_request_logging, configure_logging  # noqa: E402
+
+# Surface engine/analyzer warnings (unparseable lines, degraded analysis) as one JSON
+# object per event, so a container log can be filtered by level, logger and request id.
+configure_logging(settings.LOG_FORMAT, settings.LOG_LEVEL)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -46,6 +47,11 @@ app.include_router(api_router)
 # 1b. Webhook ingestion routes: the dashboard app answers the same /api/v1
 # contract as the API app rather than a subset of it.
 app.include_router(webhook_router)
+
+# Every request gets one log line and an echoed request id, whether it succeeded or not.
+# Attached here rather than inside the router so a page, a static asset and an API call
+# are traced the same way.
+attach_request_logging(app)
 
 # 2. Path to the web frontend directory
 WEB_DIR = Path(__file__).parent / "web"

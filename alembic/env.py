@@ -16,7 +16,11 @@ from src.db.models import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # `fileConfig` silences every logger that already exists unless told otherwise, so a
+    # migration would leave the service logging nothing afterwards. A container runs
+    # migrations before the app starts, and a test suite runs them partway through, so
+    # the existing loggers -- including the engine's own -- are kept.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
