@@ -67,14 +67,22 @@ order — `### Summary`, `### Changes`, `### Testing`, `### Notes` — because a
 large in the PR view, and every line under the last three is a bullet that opens with a bold label
 naming the surface, like `- **Dashboard UI:** ...`. Identifiers, routes and file paths go in
 backticks; a label a person reads in the interface is italic, never both. `### Summary` is one
-paragraph of plain prose, `### Testing` names the commands you ran and what they returned, and
-the closing keyword goes on the last line as plain prose — Closes #<number> — either by
-itself or inside a bold-labeled bullet under `### Notes`. It never sits inside backticks,
-italics or an HTML comment: GitHub registers a closing reference only for bare prose, so a
-wrapped keyword closes nothing and the issue has to be closed by hand. Write a placeholder
-instead of a real number whenever the keyword appears in prose that only explains the
-convention, because GitHub parses a prose keyword wherever it sits and an example naming a
-live issue closes that issue. Skip comparison tables and editorial sections.
+paragraph of plain prose, and `### Testing` names the commands you ran and what they returned.
+`### Notes` is plain prose when there is one note, and bullets when there is more than one note
+summarizing fixes or updates. A note may name an issue as Issue #<number>; that link stays a
+reference only, as long as no closing keyword sits in front of it.
+
+The closing keyword never sits in a bullet. `### Notes` is followed by a horizontal rule (`---`)
+and then the closing line on its own final line, as bare prose: `Closes #<number>`, with an extra
+`Closes #<number>` after a comma when one pull request closes more than one issue. A keyword
+inside a bullet closes the issue just as well — GitHub registers it wherever bare prose puts it —
+so keeping it on the final line is organization: one place a reviewer reads what the merge closes,
+and no closing buried in a bullet that expands. It still never sits inside backticks, italics or an
+HTML comment, because GitHub registers a closing reference only for bare prose and a wrapped
+keyword closes nothing. Write a placeholder instead of a real number whenever the keyword appears
+in prose that only explains the convention, because GitHub parses a prose keyword wherever it sits
+and an example naming a live issue closes that issue. Skip comparison tables and editorial
+sections.
 
 Keep credentials, tokens and machine-specific measurements out of public issues, PR bodies and
 docs. Benchmark numbers are machine-specific; re-measure before quoting them anywhere.
