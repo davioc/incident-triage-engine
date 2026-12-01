@@ -9,6 +9,7 @@ import html
 import logging
 import os
 import socket
+import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import quote
@@ -32,6 +33,7 @@ from src.engine import IncidentTriageEngine
 from src.llm_client import StructuredLogAnalyzer
 from src.sample_logs import SIZES, sample_text
 from src.schema import IncidentReport, SeverityLevel
+from src.telemetry import elapsed_ms
 from src.webhooks import ingestion_state
 
 logger = logging.getLogger("incident-triage-engine.api")
@@ -483,9 +485,15 @@ def run_pipeline(
     validate against ``IncidentReport`` is a provider fault (502), and anything else is a
     server fault (500) naming the reason. Ingestion is not a second pipeline, which is why the
     error policy sits here once rather than beside each route.
+
+    ``metadata.duration_ms`` measures the pipeline itself, not the HTTP exchange, so the
+    number a caller reads means how long the analysis took rather than how long the socket
+    was open. The request line logged by the middleware carries the wall time around the
+    handler, and the two numbers together show where the wait actually sits.
     """
+    started = time.perf_counter()
     try:
-        return engine.process_raw_logs(raw_logs, max_context_lines=max_context_lines)
+        results = engine.process_raw_logs(raw_logs, max_context_lines=max_context_lines)
     except ValidationError as exc:
         # The analyzer returned something that is not an IncidentReport. Surface it as a
         # provider failure instead of silently substituting a heuristic report.
@@ -500,23 +508,33 @@ def run_pipeline(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"An error occurred during log triage execution: {exc}",
         ) from exc
+    results["metadata"]["duration_ms"] = elapsed_ms(started)
+    return results
 
 
 def record_results(
     results: Dict[str, Any], raw_logs: str, origin: str
 ) -> Dict[str, Any]:
-    """Store the report, report what storage did, and log the run once, per origin."""
+    """Store the report, report what storage did, and log the run once, per origin.
+
+    The run is logged as fields rather than as a sentence, so a viewer can ask for
+    degraded runs or for runs that never reached storage without reading prose.
+    """
     metadata = results["metadata"]
     metadata["storage"] = persist_report(results, raw_logs)
     logger.debug(
-        "%s %s: %d logs ingested, %d error logs, %d unparseable, degraded=%s, stored=%s",
-        origin,
-        results["incident_report"].get("incident_id"),
-        metadata.get("total_logs_ingested"),
-        metadata.get("error_logs_analyzed"),
-        metadata.get("unparseable_lines"),
-        metadata.get("degraded"),
-        metadata["storage"].get("stored"),
+        "triage recorded",
+        extra={
+            "event": "triage",
+            "origin": origin,
+            "incident_id": results["incident_report"].get("incident_id"),
+            "logs_ingested": metadata.get("total_logs_ingested"),
+            "error_logs_analyzed": metadata.get("error_logs_analyzed"),
+            "unparseable_lines": metadata.get("unparseable_lines"),
+            "degraded": metadata.get("degraded"),
+            "stored": metadata["storage"].get("stored"),
+            "duration_ms": metadata.get("duration_ms"),
+        },
     )
     return metadata
 

@@ -132,7 +132,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `degraded`, `storage`. |
+| `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `degraded`, `duration_ms`, `storage`. |
 | `GET /api/v1/health` | Version, mode, storage state and reason, and the `server` block naming the answering process. `/health` renders the same facts as glass. |
 | `GET /api/v1/mode`, `POST /api/v1/mode?mode=…&model=…` | Which backend is active, and switching it for this process without editing `.env` or restarting. Switching to `openai` without a key is a `400` that leaves the previous backend in place. |
 | `GET /api/v1/reports?limit=50&severity=HIGH`, `GET /api/v1/reports/{id}`, `DELETE /api/v1/reports/{id}` | Stored reports, newest first; the detail response carries provenance (mode, model, degraded reason, raw log, unparseable count). |
@@ -141,6 +141,13 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | `GET /api/v1/webhooks` | The events each source accepts, the headers it signs, and whether a secret is configured. |
 | `POST /api/v1/webhooks/github`, `POST /api/v1/webhooks/linear` | Signed events, verified before parsing. See *Webhook events*. |
 | `/docs`, `/swagger` | The live schema in the dashboard's glass, and Swagger UI on its own page. |
+
+Every response carries an `X-Request-ID`. A caller that sent one keeps its own, so an id
+from a tracker or a proxy still names the same call in the log. The engine writes one JSON
+object per request — level, logger, method, path, status, duration — and a triage response
+adds `metadata.duration_ms` for the analysis itself, which is a different number from the
+time the request spent on the socket. `TRIAGE_LOG_FORMAT=text` gives the readable form for
+someone watching a terminal.
 
 ## Tech stack
 

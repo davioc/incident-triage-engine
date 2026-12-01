@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     # long-lived server does not grow without limit; the oldest entry is dropped first.
     WEBHOOK_DELIVERY_MEMORY: int = 200
 
+    # Engine log lines are JSON objects by default, which is what a container's log
+    # viewer filters on. A person watching a terminal can ask for the readable form with
+    # TRIAGE_LOG_FORMAT=text; uvicorn keeps its own access lines either way.
+    LOG_FORMAT: str = "json"
+    LOG_LEVEL: str = "INFO"
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
