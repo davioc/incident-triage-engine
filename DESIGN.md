@@ -82,6 +82,19 @@ shown in the Serving menu, not a rejected switch: the request may still succeed,
 operator sees which models the endpoint actually offered. Switching to `openai` without
 an API key is rejected and the previous backend keeps serving.
 
+The size of a request follows the same rule as its readiness: only what the process can
+verify. `src/context_budget.py` sizes the prompt against the context the answering endpoint
+holds, never against the window a model card advertises. An override in
+`TRIAGE_MODEL_CONTEXT_TOKENS` wins; Ollama mode reads the allocation the host reports for
+the loaded model; anything that did not answer - a model not loaded yet, a host that was
+not reachable - is sized against `TRIAGE_ASSUMED_CONTEXT_TOKENS` and reported as the
+assumption it is. Mock mode has no window at all and says so rather than inventing one.
+What the log lines may use is the room left after the instructions, the response schema and
+the retrieved runbooks, less `TRIAGE_REPLY_TOKEN_RESERVE`, and `TRIAGE_MAX_CONTEXT_LINES`
+ceilings the line count: a ceiling is never raised to fit a larger allocation, lines past it
+are counted as lines that were not sent, and a stream over `TRIAGE_MAX_LOG_BYTES` is refused
+before any analysis rather than read clipped.
+
 ## Webhook ingestion
 
 Two sources can post events to this service: GitHub (`POST /api/v1/webhooks/github`) and
@@ -510,10 +523,14 @@ is the one saturated fill on the input pane besides the submit button. The chips
   explain a report before one exists. The chip line above the input pane already says where
   sample lines come from, so the canvas copy must not repeat it.
 - The report card ends with *Pipeline reads:* in mono: lines read, error lines, how
-  many reached the model, and in amber how many sat past the context window. It is a metric
-  block, so it takes the mono role every other count uses, and it appears only once a report
-  exists. The space under the card at wide widths is filled with those numbers rather than
-  with padding, because the numbers are the thing a reader needs to judge the report.
+  many reached the model, and in amber how many were not sent. The line then names what the
+  request was sized against - an allocation the host reported, a number set in
+  `TRIAGE_MODEL_CONTEXT_TOKENS`, or an assumed default - followed by where to widen it,
+  because a reader judging a report over a 600-line burst needs to know which limit stopped
+  the prompt and whether that limit was read or guessed. An estimate is labeled as one. It is
+  a metric block, so it takes the mono role every other count uses, and it appears only once a
+  report exists. The space under the card at wide widths is filled with those numbers rather
+  than with padding, because the numbers are the thing a reader needs to judge the report.
 - A color class is spelled for both themes. A class that only names a dark value is a
   light-theme bug, and the offline dashboard tests read the served HTML, so the markup a
   browser actually receives is what gets checked.

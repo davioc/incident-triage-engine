@@ -56,6 +56,10 @@ including activation on Windows and the optional providers, are under *Setup*.
 
 A request body is `{"raw_logs": "...", "max_context_lines": 50}`. The dashboard posts it
 with HTMX's `json-enc` extension; API clients and webhook events reach the same pipeline.
+`max_context_lines` is a ceiling on lines, not the number sent: the prompt receives
+however many lines fit the context the answering endpoint holds, and the report footer
+names that size and how it was learned. A stream larger than `TRIAGE_MAX_LOG_BYTES` is
+refused with 413 rather than clipped, so a report is never drawn from a truncated stream.
 
 ```text
 [ JSON Payload: raw_logs ]
@@ -299,6 +303,27 @@ For OpenAI, set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY`. For Ollama, s
 A provider that fails at runtime degrades to heuristics: the report is labeled
 `[DEGRADED]`, `metadata.degraded` carries the reason, escalation is suppressed, and the
 dashboard names the backend that answered (e.g. `Analysis: ollama · llama3.2`).
+
+How much of a stream reaches the model is sized from the endpoint that answers, not from
+the window a model card advertises:
+
+- `TRIAGE_MODEL_CONTEXT_TOKENS` states the endpoint's context. Set it when you know the
+  number, and it wins over anything this process reads.
+- With Ollama and no override, the allocation the host reports for the loaded model is
+  used. Ollama sizes context by graphics memory - 4,096 tokens below 24 GiB, 32,768 for
+  24-48 GiB, 262,144 above 48 GiB - which is far below the window a model advertises, and
+  `OLLAMA_CONTEXT_LENGTH` on the host raises it.
+- `TRIAGE_ASSUMED_CONTEXT_TOKENS` (4,096 by default) is what a request is sized against
+  when nothing answered: a model not loaded yet, or a host that was not reachable. The
+  report says the number was assumed rather than read.
+- `TRIAGE_REPLY_TOKEN_RESERVE` (1,200 tokens) keeps room for the report the model writes
+  back, and `TRIAGE_MAX_CONTEXT_LINES` (50) ceilings lines per request. Lines past the
+  ceiling are counted in the report as lines that were not sent.
+- `TRIAGE_MAX_LOG_BYTES` (32,000 bytes) refuses an oversized stream with 413 instead of
+  analyzing a clipped one; webhook bodies are held to `WEBHOOK_MAX_BODY_BYTES` the same way.
+
+Token counts are estimated as characters divided by four, and anything derived from an
+estimate is labeled as one.
 
 Switching at runtime, from the dashboard's **Serving** button or from curl:
 

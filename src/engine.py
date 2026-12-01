@@ -6,6 +6,8 @@ analysis, and alert payload formatting.
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.config import settings
+from src.context_budget import fit_lines
 from src.log_parser import parse_log_line
 from src.llm_client import StructuredLogAnalyzer
 from src.schema import IncidentReport, LogAnomaly, SeverityLevel
@@ -58,7 +60,7 @@ class IncidentTriageEngine:
     def __init__(
         self,
         analyzer: Optional[StructuredLogAnalyzer] = None,
-        max_context_lines: int = 50,
+        max_context_lines: Optional[int] = None,
         use_runbooks: bool = False,
         runbook_top_k: int = 2,
     ):
@@ -66,12 +68,16 @@ class IncidentTriageEngine:
         Initialize the engine with an optional pre-configured StructuredLogAnalyzer.
         If analyzer is None, lazy-initialization occurs on first run.
 
+        max_context_lines is a ceiling on lines per request, not the number sent: how
+        many actually reach the prompt is worked out from the context the answering
+        endpoint has. Omitted, the ceiling is TRIAGE_MAX_CONTEXT_LINES.
+
         use_runbooks enables retrieval of docs/runbooks/*.md from ChromaDB so the
         analyzer can ground its recommendations in the team's own remediation docs.
         Retrieval is opt-in because it loads an embedding model on first use.
         """
         self.analyzer = analyzer
-        self.max_context_lines = max_context_lines
+        self.max_context_lines = max_context_lines or settings.TRIAGE_MAX_CONTEXT_LINES
         self.use_runbooks = use_runbooks
         self.runbook_top_k = runbook_top_k
 
@@ -120,9 +126,10 @@ class IncidentTriageEngine:
         3. Format the Slack alert payload for the report.
 
         max_context_lines is passed per call so concurrent requests cannot mutate
-        shared engine state.
+        shared engine state. It is a ceiling on lines, not the number sent: the prompt
+        gets however many of them fit the context the answering endpoint holds.
         """
-        limit = max_context_lines or self.max_context_lines
+        ceiling = max_context_lines or self.max_context_lines
 
         # Stage 1: Filter and compress logs to isolate anomalies
         lines = [line for line in raw_logs.strip().splitlines() if line.strip()]
@@ -147,27 +154,41 @@ class IncidentTriageEngine:
             or entry.get("status", 0) >= 400
         ]
 
-        # Compress context window
-        if error_entries:
-            context_lines: List[str] = [
+        # Compress to the candidates the ceiling allows, earliest failures first: a
+        # reader expects the first errors in a stream to be the ones that got read.
+        candidate_lines: List[str] = (
+            [
                 (
                     f"{e['timestamp']} [{e['level']}] {e['status']} "
                     f"{e['latency_ms']}ms - {e['message']}"
                 )
-                for e in error_entries[:limit]
+                for e in error_entries[:ceiling]
             ]
-            runbook_query = "\n".join(e["message"] for e in error_entries[:limit])
-        else:
-            context_lines = lines[:limit]
-            runbook_query = ""
-        compressed_context = "\n".join(context_lines)
+            if error_entries
+            else lines[:ceiling]
+        )
+        runbook_query = "\n".join(e["message"] for e in error_entries[:ceiling])
 
-        # Stage 2: Runbook retrieval, then structured analysis
+        # Stage 2: Runbook retrieval, then structured analysis. Retrieval searches the
+        # candidates the ceiling allowed; the window decides afterwards how many of them
+        # the prompt reads, because retrieved runbooks travel in the same request and
+        # take room the log lines would otherwise have used.
         runbook_context, runbooks_matched, runbook_warning = self._retrieve_runbooks(
             runbook_query
         )
 
         analyzer = self._get_analyzer()
+        window = analyzer.context_window()
+        budget_lines, prompt_estimate = fit_lines(
+            candidate_lines,
+            analyzer.prompt_overhead_tokens(runbook_context),
+            window.tokens,
+            settings.TRIAGE_REPLY_TOKEN_RESERVE,
+            ceiling,
+        )
+        context_lines = candidate_lines[:budget_lines]
+        compressed_context = "\n".join(context_lines)
+
         report: IncidentReport = analyzer.analyze_logs(
             compressed_context, runbook_context=runbook_context
         )
@@ -214,7 +235,22 @@ class IncidentTriageEngine:
                 # What stage 1 handed to the model, so a reader can see how much of the
                 # stream the analysis actually looked at.
                 "context_lines_sent": len(context_lines),
-                "error_lines_beyond_context": max(len(error_entries) - limit, 0),
+                "error_lines_beyond_context": max(
+                    len(error_entries) - len(context_lines), 0
+                ),
+                # The two ceilings that stopped the prompt are different, so they are
+                # reported apart: this one is what the window had room for, that one is
+                # the line limit this request asked for.
+                "context_budget_lines": budget_lines,
+                "context_line_ceiling": ceiling,
+                # The window is named with how it was learned. An assumed default is
+                # stated as an assumption, never as a fact about the endpoint.
+                "context_window_tokens": window.tokens,
+                "context_window_source": window.source,
+                "context_window_detail": window.detail,
+                # Estimated from the real characters of what the request carried:
+                # instructions, schema, runbooks and the log lines together.
+                "prompt_tokens_estimate": prompt_estimate,
                 "anomaly_source": anomaly_source,
                 "anomalies_backfilled": anomalies_backfilled,
                 "requires_escalation": report.requires_escalation,

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.api import app, routes
 from src.config import settings
+from src.context_budget import SOURCE_NOT_APPLICABLE
 from src.db import Base, get_engine, reset_engine, save_report
 from src.llm_client import StructuredLogAnalyzer
 from src.schema import IncidentReport, SeverityLevel, LogAnomaly
@@ -90,6 +91,41 @@ def test_triage_endpoint_empty_logs():
     response = client.post("/api/v1/triage", json=payload)
     assert response.status_code == 422
     assert response.json()["detail"][0]["type"] == "string_too_short"
+
+
+def test_triage_refuses_a_stream_larger_than_the_byte_limit():
+    """An oversized stream is refused before any analysis rather than read clipped.
+
+    A report drawn from the head of a truncated stream reads as a report over the whole
+    thing, which is the one answer worse than an error: the caller would act on an
+    incident that was never analyzed. The limit is named in the answer so the caller can
+    narrow the window it sends instead of retrying the same body.
+    """
+    line = (
+        "2026-09-04 18:00:01 [ERROR] 500 120ms - auth-service DB connection timeout\n"
+    )
+    oversized = line * (settings.TRIAGE_MAX_LOG_BYTES // len(line) + 1)
+
+    response = client.post("/api/v1/triage", json={"raw_logs": oversized})
+
+    assert response.status_code == 413
+    detail = response.json()["detail"]
+    assert "TRIAGE_MAX_LOG_BYTES" in detail
+    assert f"{settings.TRIAGE_MAX_LOG_BYTES:,}" in detail
+
+
+def test_triage_reports_the_window_it_sized_the_request_against():
+    """The metadata carries the size the request was built on and how it was learned, so
+    an API caller gets the same honesty the dashboard footer shows."""
+    response = client.post("/api/v1/triage", json={"raw_logs": SAMPLE_LOGS})
+    meta = response.json()["metadata"]
+
+    assert meta["context_window_source"] == SOURCE_NOT_APPLICABLE
+    assert meta["context_window_tokens"] is None
+    assert meta["context_line_ceiling"] == settings.TRIAGE_MAX_CONTEXT_LINES
+    assert meta["context_lines_sent"] <= meta["context_budget_lines"]
+    assert meta["context_budget_lines"] <= meta["context_line_ceiling"]
+    assert meta["prompt_tokens_estimate"] > 0
 
 
 # --- Runtime backend switching ---------------------------------------------------
