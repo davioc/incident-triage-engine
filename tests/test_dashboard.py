@@ -183,10 +183,13 @@ def test_the_field_inside_the_glass_stays_opaque():
 
 
 def test_action_row_controls_are_one_height():
-    """*Serving*, *Analyze & Triage Payload* and *Clear* shared padding but not a height,
+    """*Serving*, *Analyze Payload* and *Clear* shared padding but not a height,
     so a wrapped backend label stretched the menu button past its neighbours. All three
-    carry the same height token, the page and the rendered fragment alike."""
+    carry the same height token, the page and the rendered fragment alike. The action
+    names only the step it performs: analysis is what the press asks for, and the
+    recommendation arrives in the pane beside it."""
     html = client.get("/").text
+    assert "<span>Analyze Payload</span>" in html
     assert html.count("h-11 px-4 py-2.5 text-sm rounded-lg") >= 2
     assert (
         CONTROL_SIZE_CLASSES
@@ -375,7 +378,7 @@ def test_scrollbar_utility_is_defined_once_for_both_themes():
 
 
 def test_scrollbar_thumb_shares_the_action_button_hue():
-    """The thumb takes the hue of *Analyze & Triage Payload*, so the page has one control
+    """The thumb takes the hue of *Analyze Payload*, so the page has one control
     color across the button, the links, the orb and the scrollbars. It is a tint of that
     hue rather than the button's solid fill: a scrollbar appears while a pane is hovered,
     and a second solid indigo pill would compete with the page's one action. Arrow buttons
@@ -549,7 +552,7 @@ def test_report_says_what_the_pipeline_read():
         }
     )
 
-    assert "What the pipeline read:" in fragment
+    assert "Pipeline reads:" in fragment
     assert "lines read: 600" in fragment
     assert "error lines: 210" in fragment
     assert "sent to model: 50" in fragment
@@ -574,7 +577,7 @@ def test_a_burst_that_fits_the_context_window_reports_no_truncation():
         }
     )
 
-    assert "What the pipeline read:" in fragment
+    assert "Pipeline reads:" in fragment
     assert "past the context window" not in fragment
     assert "unparseable:" not in fragment
 

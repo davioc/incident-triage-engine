@@ -1475,7 +1475,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             facts.append(f"unparseable: {_esc(unparseable)}")
         read_note = (
             f'<div class="space-y-1 pt-2 border-t {GLASS_RULE_CLASSES}">'
-            f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">What the pipeline read:</h4>'
+            f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Pipeline reads:</h4>'
             f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono">'
             f"{' · '.join(facts)}</p></div>"
         )

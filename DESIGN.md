@@ -239,7 +239,7 @@ Controls sit on the glass rather than beside it, spelled as tokens in
   leaves a focal point on translucent surfaces; a translucent button beside them would
   give nothing to press.
 - Control height: `CONTROL_SIZE_CLASSES` — `h-11 px-4 py-2.5 text-sm rounded-lg` with the
-  button centered inside it. *Serving*, *Analyze & Triage Payload* and *Clear* share one
+  button centered inside it. *Serving*, *Analyze Payload* and *Clear* share one
   box; padding alone let a wrapped backend label stretch the menu button past its
   neighbours, which is the drift a reader sees as sloppiness rather than as wrapping.
 - Ghost: `GHOST_CLASSES` — `bg-slate-900/5` and `dark:bg-white/10` with the hairline
@@ -382,8 +382,8 @@ on the thumb gives it an edge the way a panel has one. The stored-report notice 
 recent list, where the rows are capped at about ten lines: a scrollbar there is what makes the
 older rows reachable without the notice growing down the page.
 
-**The thumb is a tint of the action's hue, not the action's fill.** The pressed *Analyze & Triage
-Payload* button carries solid indigo-600 with white copy, and that solid fill is the page's focal
+**The thumb is a tint of the action's hue, not the action's fill.** The pressed *Analyze Payload*
+button carries solid indigo-600 with white copy, and that solid fill is the page's focal
 point. A scrollbar appears while a pane is hovered, so a second solid indigo pill in a pane beside
 the button would compete with the one thing the page is built around; the thumb sits at 55% ink in
 light and 35% in dark, and its hover deepens to indigo-500 / indigo-400, which is the button's own
@@ -499,8 +499,8 @@ is the one saturated fill on the input pane besides the submit button. The chips
 - `GLASS_PANEL_CLASSES` renders the report card and the notice, and `src/web/index.html`
   repeats the same fill, saturate, sheen, edge and shadow on the header, the two columns
   and the results canvas. Changing one side leaves the page in two materials.
-- `CONTROL_SIZE_CLASSES` is spelled in both places too: the page's *Analyze & Triage
-  Payload* and *Clear* and the menu button rendered by `/api/v1/mode` must share a height,
+- `CONTROL_SIZE_CLASSES` is spelled in both places too: the page's *Analyze Payload*
+  and *Clear* and the menu button rendered by `/api/v1/mode` must share a height,
   and only the fragment makes that visible when the label wraps.
 - The type scale is configured in CSS, not in a JS config object: `@theme` in
   `src/web/index.html` names the faces, and `TEXT_EYEBROW_CLASSES` and
@@ -509,7 +509,7 @@ is the one saturated fill on the input pane besides the submit button. The chips
 - The empty state names what a report contains, because it is the only place that can
   explain a report before one exists. The chip line above the input pane already says where
   sample lines come from, so the canvas copy must not repeat it.
-- The report card ends with *What the pipeline read:* in mono: lines read, error lines, how
+- The report card ends with *Pipeline reads:* in mono: lines read, error lines, how
   many reached the model, and in amber how many sat past the context window. It is a metric
   block, so it takes the mono role every other count uses, and it appears only once a report
   exists. The space under the card at wide widths is filled with those numbers rather than

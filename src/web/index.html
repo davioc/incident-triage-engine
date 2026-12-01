@@ -47,7 +47,7 @@
            border rather than a blurred surface. */
 
         /* Choice chips: the burst-size picker is compact, so the active chip carries the
-           same saturated fill as *Analyze & Triage Payload* while the others carry a
+           same saturated fill as *Analyze Payload* while the others carry a
            lighter tint of that same indigo. The state is `aria-pressed`, which is what the
            loader sets, so the markup holds one chip definition instead of a swapped set of
            classes. The pressed chip gets the button's top highlight and indigo drop so it
@@ -66,7 +66,7 @@
            is a grey channel with a grey thumb — a fourth material beside a translucent
            fill, a white hairline and an indigo chip. This restates them in the tokens the
            panels already use: a thin channel, a transparent track so the fill keeps
-           showing through it, and a thumb that takes the hue of *Analyze & Triage Payload*
+           showing through it, and a thumb that takes the hue of *Analyze Payload*
            rather than grey, so the page has one control color across the button, the
            links, the orb and the scrollbars. The thumb is a tint of that hue, not the
            button's solid fill: a scrollbar appears only while a pane is hovered or
@@ -286,7 +286,7 @@
                         translucent panels would leave nothing to press. -->
                     <button type="submit"
                             class="flex-1 h-11 px-4 py-2.5 text-sm rounded-lg flex items-center justify-center space-x-2 bg-indigo-600 hover:bg-indigo-500 text-white font-heading font-semibold transition-colors shadow-lg shadow-indigo-500/25 inset-shadow-xs inset-shadow-white/30">
-                        <span>Analyze &amp; Triage Payload</span>
+                        <span>Analyze Payload</span>
                     </button>
                     <button type="button"
                             onclick="document.getElementById('raw_logs').value=''"
