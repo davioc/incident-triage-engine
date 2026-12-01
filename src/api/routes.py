@@ -398,20 +398,43 @@ def _configured_note(flag: Optional[bool]) -> str:
     return "configured" if flag else "not configured"
 
 
+def _readiness_line(payload: Dict[str, Any]) -> tuple[str, str]:
+    """The readiness state and its reason, as the health page words them.
+
+    An unmeasured check is shown as *not checked here* rather than as ready: the page
+    does not ask an external host on every load, and an answer that did not ask cannot
+    claim it verified.
+    """
+    checks = payload["checks"]
+    if payload["ready"] is None:
+        state = "not checked here"
+    elif payload["ready"]:
+        state = "ready"
+    else:
+        state = "not ready"
+    unmet = [check["reason"] for check in checks.values() if check["ready"] is not True]
+    reason = "; ".join(unmet) or "; ".join(check["reason"] for check in checks.values())
+    return state, _esc(reason)
+
+
 def page_context(host: str = "") -> Dict[str, str]:
     """
     Placeholder values substituted into the served pages.
 
     The dashboard needs the badge and the dot; the ``/health`` page also names the
-    mode, the storage reason, the process that answered and whether each webhook
-    source can be verified. Everything comes from the same payload the JSON endpoint
-    returns, so a page never carries a copy of a fact the server already knows.
+    mode, the storage reason, the process that answered, whether each webhook source
+    can be verified and what the readiness endpoint would say. Everything comes from
+    the same payload the JSON endpoints return, so a page never carries a copy of a
+    fact the server already knows.
     """
     payload = health_payload(host)
     storage = payload["storage"]
     sources = {entry["source"]: entry["configured"] for entry in ingestion_state()}
     reason = storage.get("reason") or (
         f"storage is on {storage.get('backend')} table {storage.get('table')}"
+    )
+    ready_state, ready_reason = _readiness_line(
+        readiness_payload(host, probe_backend=False)
     )
     return {
         "VERSION": settings.VERSION,
@@ -420,6 +443,8 @@ def page_context(host: str = "") -> Dict[str, str]:
         "MODE": current_mode_state()["mode"],
         "STORAGE_STATE": "enabled" if storage.get("enabled") else "disabled",
         "STORAGE_REASON": _esc(reason),
+        "READY_STATE": ready_state,
+        "READY_REASON": ready_reason,
         "HOSTNAME": _esc(payload["server"]["hostname"]),
         "PID": str(payload["server"]["pid"]),
         "ADDRESS": _esc(payload["server"]["address"] or "unknown"),
@@ -442,6 +467,150 @@ async def health_check(request: Request) -> Dict[str, Any]:
     unique per process, so the pair identifies the server without exposing credentials.
     """
     return health_payload(request.headers.get("host", ""))
+
+
+def _backend_readiness(probe_backend: bool = True) -> Dict[str, Any]:
+    """
+    Whether the analysis backend this process is configured for can answer right now.
+
+    ``mock`` needs nothing, so it is always ready. ``openai`` is ready when the process
+    has a key, because building the analyzer without one is the failure that deployment
+    would hit. ``ollama`` is ready only when that host has the model named, which is a
+    question to the host -- so ``probe_backend=False`` reports availability as unmeasured
+    rather than guessing, and only ``GET /api/v1/ready`` asks it. A served page that
+    asked on every load would pay the probe timeout each time.
+    """
+    state = current_mode_state()
+    mode = state["mode"]
+    model = state.get("model")
+    if state.get("warning"):
+        return {
+            "mode": mode,
+            "model": model,
+            "ready": False,
+            "reason": state["warning"],
+        }
+
+    if mode == "mock":
+        return {
+            "mode": mode,
+            "model": None,
+            "ready": True,
+            "reason": "the offline analyzer answers with no model and no key",
+        }
+    if mode == "openai":
+        return {
+            "mode": mode,
+            "model": model,
+            "ready": True,
+            "reason": "an OpenAI key is configured for this process",
+        }
+
+    if not probe_backend:
+        return {
+            "mode": mode,
+            "model": model,
+            "ready": None,
+            "reason": (
+                f"whether {state.get('base_url')} has '{model}' is a question to that "
+                "host, which this page does not ask; GET /api/v1/ready does"
+            ),
+        }
+
+    warning = ollama_model_warning(engine._get_analyzer())
+    if warning:
+        return {"mode": mode, "model": model, "ready": False, "reason": warning}
+    return {
+        "mode": mode,
+        "model": model,
+        "ready": True,
+        "reason": f"'{model}' is on {state.get('base_url')}",
+    }
+
+
+def _storage_readiness(storage: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Whether report storage can be used, stated as readiness rather than as a fact.
+
+    Disabled storage is a working deployment -- triage still answers -- so it does not
+    fail the probe; it names what is missing instead. A database that is configured but
+    could not be read does fail, because that deployment promises reports it cannot keep.
+    """
+    if not storage.get("readable", True):
+        return {
+            "enabled": False,
+            "ready": False,
+            "reason": storage.get("reason") or "storage could not be read",
+        }
+    if not storage.get("enabled"):
+        return {
+            "enabled": False,
+            "ready": True,
+            "reason": storage.get("reason") or "report storage is disabled",
+        }
+    return {
+        "enabled": True,
+        "ready": True,
+        "reason": f"storage is on {storage.get('backend')} table {storage.get('table')}",
+    }
+
+
+def readiness_payload(host: str = "", probe_backend: bool = True) -> Dict[str, Any]:
+    """
+    The readiness answer: what this deployment can serve now, one check per dependency.
+
+    ``ready`` is true when every check passes and false when a dependency the process was
+    configured for is failing. ``probe_backend`` is off for served pages, which must not
+    ask an external host on every load; an unmeasured check makes the whole answer
+    ``None`` rather than a confident yes. The process identity is included so a readiness
+    answer names the server that gave it, exactly as health does.
+    """
+    storage = _storage_readiness(_storage_facts())
+    backend = _backend_readiness(probe_backend)
+    ready: Optional[bool]
+    if storage["ready"] is False or backend["ready"] is False:
+        ready = False
+    elif backend["ready"] is None:
+        ready = None
+    else:
+        ready = True
+    return {
+        "ready": ready,
+        "service": "incident-triage-engine",
+        "version": settings.VERSION,
+        "checks": {"storage": storage, "backend": backend},
+        "server": health_payload(host)["server"],
+    }
+
+
+@router.get(
+    "/api/v1/ready",
+    summary="Report whether this deployment can serve work right now",
+    response_model=None,
+    responses={
+        200: {
+            "description": "Every dependency this process was configured for answers"
+        },
+        503: {
+            "description": "A configured dependency is failing; the checks say which"
+        },
+    },
+)
+async def readiness_check(request: Request) -> JSONResponse:
+    """
+    Readiness gate: 200 when the deployment can serve, 503 when a configured dependency
+    is failing. Health stays 200 whatever the facts are, so this endpoint exists to give
+    an orchestrator one answer it can act on.
+
+    Storage disabled is ready, because triage works without it and the payload says why.
+    Ollama readiness asks that host for its models, bounded by ``MODEL_PROBE_TIMEOUT``,
+    so a model nobody pulled reads as a configuration mistake rather than an outage.
+    """
+    payload = readiness_payload(request.headers.get("host", ""))
+    code = (
+        status.HTTP_200_OK if payload["ready"] else status.HTTP_503_SERVICE_UNAVAILABLE
+    )
+    return JSONResponse(content=payload, status_code=code)
 
 
 @router.get(

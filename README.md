@@ -134,6 +134,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | --- | --- |
 | `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `degraded`, `duration_ms`, `storage`. |
 | `GET /api/v1/health` | Version, mode, storage state and reason, and the `server` block naming the answering process. `/health` renders the same facts as glass. |
+| `GET /api/v1/ready` | Whether this deployment can serve work now: `ready` plus one check per dependency it can test. Storage disabled still answers `200` with the reason; a database configured but unreachable, or a backend that cannot answer for its mode, is `503`. In Ollama mode the check asks that host for its model list, bounded by a three-second timeout. |
 | `GET /api/v1/mode`, `POST /api/v1/mode?mode=…&model=…` | Which backend is active, and switching it for this process without editing `.env` or restarting. Switching to `openai` without a key is a `400` that leaves the previous backend in place. |
 | `GET /api/v1/reports?limit=50&severity=HIGH`, `GET /api/v1/reports/{id}`, `DELETE /api/v1/reports/{id}` | Stored reports, newest first; the detail response carries provenance (mode, model, degraded reason, raw log, unparseable count). |
 | `GET /api/v1/reports/summary?limit=20` | Counts, the degraded count and up to `limit` newest rows (default 20, 1–20), plus whether storage is enabled. A dashboard request gets the HTML notice instead of JSON; the notice shows about ten rows and scrolls the rest. |
@@ -331,8 +332,10 @@ The image is built from `Dockerfile` and:
   inside the image;
 - applies Alembic migrations before serving when `DATABASE_URL` is set, and stops the
   container if a migration fails rather than storing reports in a mismatched schema;
-- runs as a non-root user and reports readiness through `/api/v1/health`, whose `server`
-  block names the answering process (hostname `incident-triage-engine-app`, pid, address);
+- runs as a non-root user and is checked by `/api/v1/health`, whose `server` block names
+  the answering process (hostname `incident-triage-engine-app`, pid, address); the gate an
+  orchestrator acts on is `GET /api/v1/ready`, which fails when a configured dependency is
+  not answering;
 - accepts signed GitHub and Linear events when `GITHUB_WEBHOOK_SECRET` or
   `LINEAR_WEBHOOK_SECRET` is set in the environment; with no secret those endpoints answer
   `503`, so the container never accepts an event it cannot verify.

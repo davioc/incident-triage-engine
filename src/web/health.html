@@ -104,6 +104,11 @@
                     <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{{ADDRESS}}</p>
                 </div>
                 <div class="p-2 rounded bg-slate-900/5 dark:bg-white/5 border border-slate-900/10 dark:border-white/15 space-y-1">
+                    <dt class="text-slate-600 dark:text-slate-300 font-mono">Ready to serve</dt>
+                    <dd class="text-slate-800 dark:text-slate-100 font-mono">{{READY_STATE}}</dd>
+                    <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{{READY_REASON}}</p>
+                </div>
+                <div class="p-2 rounded bg-slate-900/5 dark:bg-white/5 border border-slate-900/10 dark:border-white/15 space-y-1">
                     <dt class="text-slate-600 dark:text-slate-300 font-mono">Webhook sources</dt>
                     <dd class="text-slate-800 dark:text-slate-100 font-mono">github {{GITHUB_SECRET}}</dd>
                     <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">linear {{LINEAR_SECRET}}</p>
@@ -115,7 +120,11 @@
                 triage still answers, but nothing is kept. The dot is emerald only when the
                 process also stores its reports, and the pulse means live rather than
                 decorated. <a href="/api/v1/health" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/health</a>
-                returns the same facts as JSON.
+                returns the same facts as JSON, and
+                <a href="/api/v1/ready" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/ready</a>
+                answers readiness with a status code an orchestrator can act on. In Ollama
+                mode that endpoint asks the host whether the model is there; this page does
+                not ask on every load, so it says so instead of guessing.
             </p>
         </div>
     </main>
