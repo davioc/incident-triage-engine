@@ -4,7 +4,7 @@ One section per release, newest first. Each says what changed for someone using 
 service, grouped as Feature, Fix and Breaking change. Anything with no user-visible
 effect is left out rather than padded.
 
-## Unreleased
+## 1.8.0 — December 4, 2026
 
 - **Feature:** a report now says how much of the stream its analysis could read, and what
   that limit was. The size a request is built against comes from the endpoint that answers:
@@ -15,18 +15,37 @@ effect is left out rather than padded.
   as estimates. A stream larger than `TRIAGE_MAX_LOG_BYTES` is refused before any analysis
   instead of being read clipped, so a report never reads as though it covered a stream it
   only saw the head of.
+- **Feature:** a deployment can be asked whether it can serve work right now.
+  `GET /api/v1/ready` answers `200` when every dependency it was configured for passes and
+  `503` naming the one that is failing: storage turned off is ready with its reason, a
+  database configured but unreadable is not, a hosted backend with no key is not, and in
+  Ollama mode the check asks that host whether the model is present, so a model nobody
+  pulled reads as a configuration mistake rather than an outage. The Health page shows
+  *Ready to serve* beside the facts it already names, and says plainly when a check was not
+  made there.
+- **Feature:** engine log lines are JSON objects, one per request with its method, path,
+  status and duration, and a request id ties a response to its line. A triage response
+  carries `metadata.duration_ms` measured on the pipeline, so the time the analysis took is
+  told apart from the time the request took, and an id sent by a tracker or a proxy is kept
+  instead of replaced. A refused request is logged too, because a slow rejection is the
+  request someone most needs to find.
+- **Fix:** the main action reads *Analyze Payload*, and the report footer reads *Pipeline
+  reads:*. The button named both steps it performs although a press asks for analysis, with
+  the recommendation arriving beside it; the footer's rows already name what they hold.
 - **Fix:** a sample burst loaded from a size chip no longer reads as a total outage. A fresh
   draw could come out with almost every request failing, so the incident looked like the whole
   environment had gone down rather than one fault inside ordinary traffic. A fixed share of the
   burst's requests now answer successfully whatever the draw produced, chosen at random among
   ordinary traffic, so the incident stays as dense as the draw made it.
-- **Fix:** the main action reads *Analyze Payload*, and the report footer reads *Pipeline
-  reads:*. The button named both steps it performs although a press asks for analysis, with
-  the recommendation arriving beside it; the footer's rows already name what they hold.
 - **Documentation:** the README opens with what the service does in three lines and names
   who it serves, and puts the setup steps, the Docker notes and the self-signed webhook
   curls in blocks that stay closed until you open them. Its screenshot is drawn from a
   running server and named after the release it shows.
+- **For contributors:** the contributor notes say a pull request's closing line sits on its
+  own final line rather than inside a Notes bullet, and that Notes is prose when there is
+  one note and bullets when several fixes or updates need listing.
+
+Screenshot: `docs/images/dashboard-ui-ver1.8.0.png`
 
 ## 1.7.0 — November 30, 2026
 
