@@ -115,17 +115,34 @@
                 </div>
             </dl>
 
-            <p class="text-xs text-slate-600 dark:text-slate-300 space-y-1 pt-2 border-t border-slate-900/10 dark:border-white/15">
-                Disabled storage counts as degraded, so a development run shows an amber dot:
-                triage still answers, but nothing is kept. The dot is emerald only when the
-                process also stores its reports, and the pulse means live rather than
-                decorated. <a href="/api/v1/health" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/health</a>
-                returns the same facts as JSON, and
-                <a href="/api/v1/ready" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/ready</a>
-                answers readiness with a status code an orchestrator can act on. In Ollama
-                mode that endpoint asks the host whether the model is there; this page does
-                not ask on every load, so it says so instead of guessing.
-            </p>
+            <div class="pt-2 border-t border-slate-900/10 dark:border-white/15 space-y-1.5">
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Notes</p>
+                <ul class="text-xs text-slate-600 dark:text-slate-300 space-y-1 list-disc pl-4">
+                    <li>
+                        The amber dot means degraded, not broken. With storage off, triage
+                        still answers and nothing is kept. The dot is emerald only when the
+                        process also stores its reports, and a pulse means live rather than
+                        decorated.
+                    </li>
+                    <li>
+                        <a href="/api/v1/health" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/health</a>
+                        returns these facts as JSON.
+                    </li>
+                    <li>
+                        <a href="/api/v1/ready" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200">/api/v1/ready</a>
+                        answers readiness as a status code an orchestrator can act on:
+                        <span class="font-mono">200</span> when every configured dependency
+                        passes, <span class="font-mono">503</span> naming the one that is
+                        failing.
+                    </li>
+                    <li>
+                        In Ollama mode <span class="font-mono">/api/v1/ready</span> asks the
+                        host whether the model is loaded. This page does not ask on every load,
+                        so it says <span class="font-mono">not checked here</span> instead of
+                        guessing.
+                    </li>
+                </ul>
+            </div>
         </div>
     </main>
 
