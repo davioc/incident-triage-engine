@@ -6,6 +6,8 @@ whether a development run is degraded without reading a payload. Both come from
 against expectations written into this file.
 """
 
+import re
+
 from fastapi.testclient import TestClient
 from src.api.routes import (
     DOT_DEGRADED_CLASSES,
@@ -37,6 +39,12 @@ PLACEHOLDERS = (
 def _line_containing(html: str, marker: str) -> str:
     """The markup line that carries a marker, so a check names the surface it landed on."""
     return next(line for line in html.splitlines() if marker in line)
+
+
+def _rendered_text(html: str) -> str:
+    """The copy a reader sees, with markup folded away, so prose is checked as prose and
+    not against the tags that carry it."""
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
 def test_health_page_answers_with_html():
@@ -132,3 +140,47 @@ def test_health_page_carries_both_themes():
     assert 'id="theme-toggle"' in html
     assert "triage-theme" in html
     assert "dark:bg-slate-950" in html
+
+
+def test_health_page_notes_are_one_idea_per_bullet():
+    """The closing block is a labelled list, and every fact the paragraph carried is kept.
+
+    The five sentences sat in one block, so a reader looking for the amber dot's meaning
+    read past two endpoint contracts to reach it, and a reader looking for the readiness
+    contract read the dot wording twice. Copy is pinned here the way the dashboard labels
+    are, so a rewrite that drops a fact fails instead of passing quietly.
+    """
+    html = client.get("/health").text
+    copy = _rendered_text(html)
+    assert ">Notes<" in html
+    assert (
+        '<ul class="text-xs text-slate-600 dark:text-slate-300 space-y-1 list-disc pl-4">'
+        in html
+    )
+    assert html.count("<li>") == 4
+    assert "The amber dot means degraded, not broken." in copy
+    assert (
+        "The dot is emerald only when the process also stores its reports, and a pulse "
+        "means live rather than decorated." in copy
+    )
+    assert "/api/v1/health returns these facts as JSON." in copy
+    assert (
+        "answers readiness as a status code an orchestrator can act on: 200 when every "
+        "configured dependency passes, 503 naming the one that is failing." in copy
+    )
+    assert (
+        "In Ollama mode /api/v1/ready asks the host whether the model is loaded."
+        in copy
+    )
+    assert "so it says not checked here instead of guessing." in copy
+
+
+def test_health_page_notes_link_each_endpoint_once():
+    """Each contract is named once with a link, so the list is not a wall of blue."""
+    html = client.get("/health").text
+    assert html.count('href="/api/v1/health"') == 1
+    assert html.count('href="/api/v1/ready"') == 1
+    assert (
+        "text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200"
+        in html
+    )

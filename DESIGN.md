@@ -333,7 +333,10 @@ and `/docs` are the three views it reaches.
   pretends to be alive.
 - `/health` renders the same payload the JSON endpoint returns — mode, storage state and
   reason, hostname/pid/address, and whether each webhook source has a secret — through
-  `page_context`, so a page never carries a copy of a fact the server already knows. It
+  `page_context`, so a page never carries a copy of a fact the server already knows. Its
+  closing block is a *Notes* list rather than a paragraph: the dot's meaning first, then
+  each endpoint on its own line, because those facts answer different questions and a
+  paragraph made a reader read past two of them to reach the one they came for. It
   shares the theme key with the dashboard, so a theme chosen on either page carries to the
   other.
 - `/docs` lists this application's own operations, read from `app.openapi()` when the page
