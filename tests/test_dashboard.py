@@ -22,6 +22,11 @@ from src.api.routes import (
     render_triage_html,
 )
 from src.config import settings
+from src.context_budget import (
+    SOURCE_ASSUMED_DEFAULT,
+    SOURCE_HOST_ALLOCATION,
+    SOURCE_NOT_APPLICABLE,
+)
 from src.log_parser import parse_log_line
 from src.main import app
 
@@ -532,10 +537,11 @@ def test_status_dot_pulses_only_when_the_deployment_stores(
 
 
 def test_report_says_what_the_pipeline_read():
-    """A report over a large burst is analysis of the first fifty error lines, not of the
-    whole stream, and the card said nothing about that. The metric block names what stage 1
-    read and what reached the model, which fills the space under the card with information
-    a reader can act on instead of with padding."""
+    """A report over a large burst is analysis of the lines that fit the endpoint's context,
+    not of the whole stream. The metric block names what stage 1 read, what reached the
+    model, and the allocation the request was sized against - a number read from the host,
+    not a window nobody checked - so the reader can judge the report against the limit that
+    actually stopped the prompt."""
     fragment = render_triage_html(
         {
             "title": "Pool exhaustion",
@@ -545,6 +551,9 @@ def test_report_says_what_the_pipeline_read():
                 "error_logs_analyzed": 210,
                 "context_lines_sent": 50,
                 "error_lines_beyond_context": 160,
+                "context_window_tokens": 32768,
+                "context_window_source": SOURCE_HOST_ALLOCATION,
+                "prompt_tokens_estimate": 1580,
                 "unparseable_lines": 4,
                 "analysis_mode": "ollama",
                 "model": "llama3.2",
@@ -555,15 +564,47 @@ def test_report_says_what_the_pipeline_read():
     assert "Pipeline reads:" in fragment
     assert "lines read: 600" in fragment
     assert "error lines: 210" in fragment
-    assert "sent to model: 50" in fragment
-    assert "160 error lines past the context window were not sent" in fragment
+    assert "sent 50 of 210 error lines" in fragment
+    assert "160 error lines were not sent" in fragment
+    assert "sized against a 32,768-token allocation reported by the host" in fragment
+    assert "prompt estimated at 1,580 tokens" in fragment
     assert "unparseable: 4" in fragment
     assert AMBER_FLAG_CLASSES in fragment
+    assert "TRIAGE_MODEL_CONTEXT_TOKENS" in fragment
+
+
+def test_an_assumed_allocation_is_reported_as_an_assumption():
+    """When nothing answered, the size used is a guess, and the footer says so rather than
+    presenting it as a fact about the endpoint - and points at the settings that change it.
+    """
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "metadata": {
+                "total_logs_ingested": 600,
+                "error_logs_analyzed": 263,
+                "context_lines_sent": 28,
+                "error_lines_beyond_context": 235,
+                "context_window_tokens": 4096,
+                "context_window_source": SOURCE_ASSUMED_DEFAULT,
+                "prompt_tokens_estimate": 3980,
+            },
+        }
+    )
+
+    assert "sent 28 of 263 error lines" in fragment
+    assert (
+        "sized against 4,096 assumed tokens - the host reported no allocation"
+        in fragment
+    )
+    assert "OLLAMA_CONTEXT_LENGTH" in fragment
+    assert "TRIAGE_MAX_CONTEXT_LINES" in fragment
 
 
 def test_a_burst_that_fits_the_context_window_reports_no_truncation():
     """The amber notice is a warning, not a label: it appears only when lines were left
-    out, so a small burst says what it read without implying a loss."""
+    out, so a small burst says what it read without implying a loss. Mock mode has no
+    window, and says that instead of reporting a size the endpoint never had."""
     fragment = render_triage_html(
         {
             "title": "Pool exhaustion",
@@ -572,6 +613,8 @@ def test_a_burst_that_fits_the_context_window_reports_no_truncation():
                 "error_logs_analyzed": 4,
                 "context_lines_sent": 4,
                 "error_lines_beyond_context": 0,
+                "context_window_tokens": None,
+                "context_window_source": SOURCE_NOT_APPLICABLE,
                 "unparseable_lines": 0,
             },
         }
@@ -579,7 +622,10 @@ def test_a_burst_that_fits_the_context_window_reports_no_truncation():
 
     assert "Pipeline reads:" in fragment
     assert "past the context window" not in fragment
+    assert "were not sent" not in fragment
     assert "unparseable:" not in fragment
+    assert "no model window" in fragment
+    assert "raise TRIAGE_MODEL_CONTEXT_TOKENS" not in fragment
 
 
 def test_report_names_who_wrote_the_anomaly_rows():

@@ -6,6 +6,15 @@ effect is left out rather than padded.
 
 ## Unreleased
 
+- **Feature:** a report now says how much of the stream its analysis could read, and what
+  that limit was. The size a request is built against comes from the endpoint that answers:
+  the context the Ollama host allocated for the loaded model, or a number you set as
+  `TRIAGE_MODEL_CONTEXT_TOKENS`, and when nothing answered, an assumed default that the
+  report states as an assumption rather than as a fact. The report footer gives the lines
+  sent, the lines left out, the size used, and where to widen it; token figures are labeled
+  as estimates. A stream larger than `TRIAGE_MAX_LOG_BYTES` is refused before any analysis
+  instead of being read clipped, so a report never reads as though it covered a stream it
+  only saw the head of.
 - **Fix:** a sample burst loaded from a size chip no longer reads as a total outage. A fresh
   draw could come out with almost every request failing, so the incident looked like the whole
   environment had gone down rather than one fault inside ordinary traffic. A fixed share of the

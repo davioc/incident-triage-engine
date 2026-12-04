@@ -20,6 +20,12 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import settings
+from src.context_budget import (
+    SOURCE_ASSUMED_DEFAULT,
+    SOURCE_HOST_ALLOCATION,
+    SOURCE_NOT_APPLICABLE,
+    SOURCE_OVERRIDE,
+)
 from src.db import (
     delete_report,
     get_report,
@@ -50,7 +56,11 @@ class TriageRequest(BaseModel):
     raw_logs: str = Field(
         ...,
         min_length=10,
-        description="Raw string stream containing telemetry log lines.",
+        description=(
+            "Raw string stream containing telemetry log lines. A stream larger than "
+            "TRIAGE_MAX_LOG_BYTES is refused rather than clipped, because a report drawn "
+            "from the head of a truncated stream would read like one over the whole thing."
+        ),
         json_schema_extra={
             "examples": [
                 "2026-09-04 18:00:01 [ERROR] 500 5200ms - auth-service DB connection timeout"
@@ -58,10 +68,15 @@ class TriageRequest(BaseModel):
         },
     )
     max_context_lines: Optional[int] = Field(
-        default=50,
+        default=None,
         ge=5,
         le=500,
-        description="Maximum lines to preserve in the compressed context window.",
+        description=(
+            "Ceiling on lines this request may send. It is not the number sent: the "
+            "prompt gets however many lines fit the context the answering endpoint has, "
+            "and omitting it uses TRIAGE_MAX_CONTEXT_LINES. Raising it above the room the "
+            "endpoint holds makes the request fail, and the report says so."
+        ),
     )
 
 
@@ -644,7 +659,7 @@ async def sample_logs(
 
 
 def run_pipeline(
-    raw_logs: str, max_context_lines: Optional[int] = 50
+    raw_logs: str, max_context_lines: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     Run the pipeline (ADR 0001 stages 1-4) and turn its failures into HTTP answers.
@@ -655,12 +670,28 @@ def run_pipeline(
     server fault (500) naming the reason. Ingestion is not a second pipeline, which is why the
     error policy sits here once rather than beside each route.
 
+    An oversized stream is refused here too, before any analysis: the byte limit is the
+    same one webhooks already enforce, so every origin is held to it and none is quietly
+    handed a report built on a clipped stream. ``max_context_lines`` is a ceiling on lines,
+    never a guarantee - the prompt receives whatever fits the endpoint's context.
+
     ``metadata.duration_ms`` measures the pipeline itself, not the HTTP exchange, so the
     number a caller reads means how long the analysis took rather than how long the socket
     was open. The request line logged by the middleware carries the wall time around the
     handler, and the two numbers together show where the wait actually sits.
     """
     started = time.perf_counter()
+    byte_limit = settings.TRIAGE_MAX_LOG_BYTES
+    size = len(raw_logs.encode("utf-8"))
+    if size > byte_limit:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=(
+                f"Log stream is {size:,} bytes, over the TRIAGE_MAX_LOG_BYTES limit of "
+                f"{byte_limit:,} bytes. Send a narrower window of lines; the pipeline does "
+                "not analyze a clipped stream."
+            ),
+        )
     try:
         results = engine.process_raw_logs(raw_logs, max_context_lines=max_context_lines)
     except ValidationError as exc:
@@ -1235,6 +1266,65 @@ def _stamp(value: Any) -> str:
     return f"{label} UTC" if getattr(value, "tzinfo", None) else label
 
 
+def _tokens(tokens: Optional[int]) -> str:
+    """A token count written as a grouped number, so it reads as a size, not a code."""
+    return f"{tokens:,}" if tokens else ""
+
+
+# The footer names where a number can be changed as well as what it was. An assumed
+# default is a guess a reader can correct, and an allocation is a fact the host owns, so
+# the two are worth pointing at: one is a setting here, the other is a setting there.
+_SIZE_RAISE_HINT = (
+    '<p class="text-[10px] {TEXT_META_CLASSES} font-mono">'
+    "raise TRIAGE_MODEL_CONTEXT_TOKENS, OLLAMA_CONTEXT_LENGTH on the Ollama host, "
+    "or TRIAGE_MAX_CONTEXT_LINES</p>"
+)
+
+
+def _sizing_note(meta: Dict[str, Any]) -> str:
+    """How the request was sized, phrased with the words the number actually earned.
+
+    A host allocation, an override and an assumed default are three different kinds of
+    answer and are read as three different sentences. Mock mode has no window at all,
+    which is stated instead of reporting a size the endpoint never had.
+    """
+    source = meta.get("context_window_source")
+    tokens = meta.get("context_window_tokens")
+
+    if source == SOURCE_NOT_APPLICABLE:
+        return "no model window - mock mode answers with no model, so the line ceiling alone decided"
+
+    if not tokens:
+        return ""
+
+    if source == SOURCE_HOST_ALLOCATION:
+        phrase = (
+            f"sized against a {_tokens(tokens)}-token allocation reported by the host"
+        )
+    elif source == SOURCE_OVERRIDE:
+        phrase = f"sized against {_tokens(tokens)} tokens stated in TRIAGE_MODEL_CONTEXT_TOKENS"
+    elif source == SOURCE_ASSUMED_DEFAULT:
+        phrase = f"sized against {_tokens(tokens)} assumed tokens - the host reported no allocation"
+    else:
+        phrase = f"sized against {_tokens(tokens)} tokens"
+
+    estimate = meta.get("prompt_tokens_estimate")
+    if estimate:
+        phrase += (
+            f" · prompt estimated at {_tokens(estimate)} tokens from its characters"
+        )
+    return phrase
+
+
+def _sizing_hint(meta: Dict[str, Any]) -> str:
+    """The line telling a reader how to widen the room, only where widening means anything."""
+    if meta.get("context_window_source") == SOURCE_NOT_APPLICABLE:
+        return ""
+    if not meta.get("context_window_tokens"):
+        return ""
+    return _SIZE_RAISE_HINT.format(TEXT_META_CLASSES=TEXT_META_CLASSES)
+
+
 def render_storage_status_html(payload: Dict[str, Any]) -> str:
     """The stored-report notice: a count chip plus the newest reports beside it.
 
@@ -1453,23 +1543,31 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             f"{provenance}</p>"
         )
 
-    # What stage 1 read and how much of it reached the model. A 600-line burst is
-    # compressed to the context window, so a report over that stream has to say the
-    # analysis saw the first fifty error lines instead of implying it read all of them.
+    # What stage 1 read, how much of it reached the model, and what the request was
+    # sized against. A 600-line burst is cut to whatever fits the context the answering
+    # endpoint holds, so a report over that stream states which lines it read, how many
+    # were left out, and whether the limit it used was a fact from the host or an
+    # assumption this process had to make.
     read_note = ""
     if meta.get("total_logs_ingested") is not None:
         facts = [
             f"lines read: {_esc(meta.get('total_logs_ingested'))}",
             f"error lines: {_esc(meta.get('error_logs_analyzed'))}",
         ]
-        if meta.get("context_lines_sent") is not None:
-            facts.append(f"sent to model: {_esc(meta.get('context_lines_sent'))}")
+        sent = meta.get("context_lines_sent")
+        if sent is not None:
+            facts.append(
+                f"sent {_esc(sent)} of {_esc(meta.get('error_logs_analyzed'))} error lines"
+            )
         beyond = meta.get("error_lines_beyond_context") or 0
         if beyond:
             facts.append(
                 f'<span class="{AMBER_FLAG_CLASSES}">'
-                f"{_esc(beyond)} error lines past the context window were not sent</span>"
+                f"{_esc(beyond)} error lines were not sent</span>"
             )
+        sizing = _sizing_note(meta)
+        if sizing:
+            facts.append(sizing)
         unparseable = meta.get("unparseable_lines") or 0
         if unparseable:
             facts.append(f"unparseable: {_esc(unparseable)}")
@@ -1477,7 +1575,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             f'<div class="space-y-1 pt-2 border-t {GLASS_RULE_CLASSES}">'
             f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Pipeline reads:</h4>'
             f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono">'
-            f"{' · '.join(facts)}</p></div>"
+            f"{' · '.join(facts)}</p>" + _sizing_hint(meta) + "</div>"
         )
 
     return f"""

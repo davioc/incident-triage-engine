@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import Optional
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Root directory of the repository (2 levels up from src/config.py)
@@ -45,6 +47,36 @@ class Settings(BaseSettings):
     # How many delivery ids are remembered for reduplicate suppression. Bounded so a
     # long-lived server does not grow without limit; the oldest entry is dropped first.
     WEBHOOK_DELIVERY_MEMORY: int = 200
+
+    # The pipeline's ceiling on log lines per request. It is a ceiling, not a budget:
+    # how many lines actually reach the prompt is worked out from the context the
+    # answering endpoint has (see src/context_budget.py) and never exceeds this.
+    TRIAGE_MAX_CONTEXT_LINES: int = 50
+
+    # A context window stated by a caller, in tokens. Unset means the engine reads or
+    # assumes one instead: the allocation the Ollama host reports for the loaded model,
+    # or TRIAGE_ASSUMED_CONTEXT_TOKENS when nothing is known. Setting it is how a
+    # deployment says "this endpoint has N tokens" without the engine guessing.
+    TRIAGE_MODEL_CONTEXT_TOKENS: Optional[int] = None
+
+    # What an endpoint is assumed to hold when nothing else names a window. 4096 is
+    # Ollama's documented default tier below 24 GiB of VRAM, the smallest reasonable
+    # answer: sending fewer lines than a window can hold is safe, sending more is not.
+    TRIAGE_ASSUMED_CONTEXT_TOKENS: int = 4096
+
+    # Room left for the reply. The report is structured JSON, so log lines are given the
+    # window minus this: a prompt that fills the window would crowd the report out.
+    TRIAGE_REPLY_TOKEN_RESERVE: int = 1200
+
+    # A pasted or POSTed log stream larger than this is refused with the byte limit
+    # named, rather than turned into a prompt bigger than any endpoint can hold. The
+    # webhook path sets its own limit from WEBHOOK_MAX_BODY_BYTES.
+    TRIAGE_MAX_LOG_BYTES: int = 32_000
+
+    # How long a probe of the answering endpoint may take. The window is read from the
+    # host that serves the model, and a host that is not there must not hold up the
+    # request that is about to fail anyway.
+    TRIAGE_CONTEXT_PROBE_TIMEOUT: float = 3.0
 
     # Engine log lines are JSON objects by default, which is what a container's log
     # viewer filters on. A person watching a terminal can ask for the readable form with

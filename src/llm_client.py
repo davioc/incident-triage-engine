@@ -18,6 +18,8 @@ from typing import Any, Dict, List, Optional
 from openai import APIConnectionError, APITimeoutError, APIStatusError, OpenAI
 from pydantic import ValidationError
 
+from src.config import settings
+from src.context_budget import ContextWindow, estimate_tokens, resolve_context_window
 from src.schema import IncidentReport, LogAnomaly, SeverityLevel
 
 logger = logging.getLogger("incident-triage-engine.llm")
@@ -111,6 +113,62 @@ class StructuredLogAnalyzer:
                 f"Unknown TRIAGE_MODE '{self.mode}'. Expected mock, ollama or openai."
             )
 
+    def _system_prompt(self) -> str:
+        """
+        The instructions this analyzer sends with every request. A method rather than a
+        string inside analyze_logs because the pipeline needs its size before the request
+        is made: the log lines get whatever the window has left after these words, the
+        schema and the retrieved runbooks.
+        """
+        if self.mode == "ollama":
+            return (
+                "You are a Senior Site Reliability Engineer (SRE) assisting with incident response. "
+                "Analyze the provided log stream, identify root causes, extract critical anomalies, "
+                f"and respond with a single JSON object matching the `{REPORT_TOOL_NAME}` schema. "
+                "Fill every field before you stop. In affected_services, name every service or "
+                "component that appears in an error line. In anomalies, list up to five distinct "
+                "failures, each quoting the exact log line that shows it. Neither list may be empty "
+                "when the stream contains error lines. Only claim services and causes that the log "
+                "lines support."
+            )
+        return (
+            "You are a Senior Site Reliability Engineer (SRE) assisting with incident response. "
+            "Analyze the provided log stream, identify root causes, extract critical anomalies, "
+            f"and output a structured incident report by calling the `{REPORT_TOOL_NAME}` tool. "
+            "Fill every field before you stop. In affected_services, name every service or "
+            "component that appears in an error line. In anomalies, list up to five distinct "
+            "failures, each quoting the exact log line that shows it. Neither list may be empty "
+            "when the stream contains error lines. Only claim services and causes that the log "
+            "lines support."
+        )
+
+    def context_window(self) -> ContextWindow:
+        """
+        The context the answering endpoint has, named by how it was learned. Mock mode
+        reports no window rather than inventing one; Ollama mode asks the host that serves
+        the model, the same way readiness does; an override from configuration wins.
+        """
+        return resolve_context_window(
+            self.mode,
+            model=self.model,
+            base_url=self.base_url,
+            override=settings.TRIAGE_MODEL_CONTEXT_TOKENS,
+        )
+
+    def prompt_overhead_tokens(self, runbook_context: Optional[str] = None) -> int:
+        """
+        Estimated tokens the request carries besides the log lines. The JSON schema
+        travels in the request as well - as response_format in Ollama mode, as the tool's
+        parameters elsewhere - and it is the biggest single block of text this pipeline
+        sends, so counting only the prose would promise room that is not there.
+        """
+        schema_text = json.dumps(IncidentReport.model_json_schema())
+        return (
+            estimate_tokens(self._system_prompt())
+            + estimate_tokens(schema_text)
+            + estimate_tokens(runbook_context or "")
+        )
+
     def analyze_logs(
         self, log_batch: str, runbook_context: Optional[str] = None
     ) -> IncidentReport:
@@ -129,22 +187,13 @@ class StructuredLogAnalyzer:
         # -------------------------------------------------------------
 
         schema = IncidentReport.model_json_schema()
+        system_prompt = self._system_prompt()
 
         if self.mode == "ollama":
             # Ollama does not reliably fill the structured ``tool_calls`` field for local
             # models: it writes the call into plain text and sometimes omits required
             # fields. Supplying the JSON schema instead constrains decoding to that
             # schema, so every required field is emitted.
-            system_prompt = (
-                "You are a Senior Site Reliability Engineer (SRE) assisting with incident response. "
-                "Analyze the provided log stream, identify root causes, extract critical anomalies, "
-                f"and respond with a single JSON object matching the `{REPORT_TOOL_NAME}` schema. "
-                "Fill every field before you stop. In affected_services, name every service or "
-                "component that appears in an error line. In anomalies, list up to five distinct "
-                "failures, each quoting the exact log line that shows it. Neither list may be empty "
-                "when the stream contains error lines. Only claim services and causes that the log "
-                "lines support."
-            )
             request_kwargs = {
                 "response_format": {
                     "type": "json_schema",
@@ -156,16 +205,6 @@ class StructuredLogAnalyzer:
                 }
             }
         else:
-            system_prompt = (
-                "You are a Senior Site Reliability Engineer (SRE) assisting with incident response. "
-                "Analyze the provided log stream, identify root causes, extract critical anomalies, "
-                f"and output a structured incident report by calling the `{REPORT_TOOL_NAME}` tool. "
-                "Fill every field before you stop. In affected_services, name every service or "
-                "component that appears in an error line. In anomalies, list up to five distinct "
-                "failures, each quoting the exact log line that shows it. Neither list may be empty "
-                "when the stream contains error lines. Only claim services and causes that the log "
-                "lines support."
-            )
             request_kwargs = {
                 "tools": [
                     {

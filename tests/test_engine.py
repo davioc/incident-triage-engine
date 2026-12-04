@@ -5,9 +5,35 @@ Tests context filtering, IncidentReport creation, and alert payload generation.
 
 from unittest.mock import MagicMock
 import pytest
+from src.context_budget import (
+    ContextWindow,
+    SOURCE_HOST_ALLOCATION,
+    SOURCE_NOT_APPLICABLE,
+)
 from src.engine import IncidentTriageEngine
 from src.sample_logs import SAMPLE_SEED, sample_text
 from src.schema import IncidentReport, LogAnomaly, SeverityLevel
+
+
+def offline_analyzer(report: IncidentReport) -> MagicMock:
+    """A stand-in analyzer that answers with no model, so no window applies.
+
+    The engine sizes a prompt against the context the answering endpoint holds, so a
+    stand-in has to say what it holds: a bare mock would hand back an unset result and the
+    engine would do arithmetic on it, and the number a test reads would be meaningless.
+    """
+    analyzer = MagicMock()
+    analyzer.mode = "mock"
+    analyzer.model = "offline-heuristic"
+    analyzer.degraded_reason = None
+    analyzer.context_window.return_value = ContextWindow(
+        None,
+        SOURCE_NOT_APPLICABLE,
+        "the offline analyzer answers with no model and no key",
+    )
+    analyzer.prompt_overhead_tokens.return_value = 0
+    analyzer.analyze_logs.return_value = report
+    return analyzer
 
 
 @pytest.fixture
@@ -22,7 +48,6 @@ def sample_raw_logs():
 
 @pytest.fixture
 def mock_analyzer():
-    analyzer = MagicMock()
     mock_report = IncidentReport(
         incident_id="INC-2026-100",
         title="Authentication Service Database Outage",
@@ -44,8 +69,7 @@ def mock_analyzer():
         ],
         requires_escalation=True,
     )
-    analyzer.analyze_logs.return_value = mock_report
-    return analyzer
+    return offline_analyzer(mock_report)
 
 
 def test_engine_process_raw_logs(sample_raw_logs, mock_analyzer):
@@ -105,8 +129,7 @@ def _report_without_anomalies() -> IncidentReport:
 
 def test_backfills_anomaly_rows_from_the_filtered_lines():
     """A report over a failing stream never reads as "no anomalies flagged"."""
-    analyzer = MagicMock()
-    analyzer.analyze_logs.return_value = _report_without_anomalies()
+    analyzer = offline_analyzer(_report_without_anomalies())
     engine = IncidentTriageEngine(analyzer=analyzer)
 
     result = engine.process_raw_logs(sample_text("small", seed=SAMPLE_SEED))
@@ -126,8 +149,7 @@ def test_backfilled_rows_name_a_host_not_a_parameter():
         "2026-11-28T09:12:00.001Z [ERROR] status=503 latency=900ms "
         'msg="envoy upstream connect error (UF) host=checkout-service:8080 attempt=2"'
     )
-    analyzer = MagicMock()
-    analyzer.analyze_logs.return_value = _report_without_anomalies()
+    analyzer = offline_analyzer(_report_without_anomalies())
     result = IncidentTriageEngine(analyzer=analyzer).process_raw_logs(line)
 
     row = result["incident_report"]["anomalies"][0]
@@ -141,8 +163,7 @@ def test_backfilled_row_says_unattributed_when_no_component_is_named():
     line = (
         '2026-11-28T09:12:00.001Z [ERROR] status=500 latency=120ms msg="pool exhausted"'
     )
-    analyzer = MagicMock()
-    analyzer.analyze_logs.return_value = _report_without_anomalies()
+    analyzer = offline_analyzer(_report_without_anomalies())
     result = IncidentTriageEngine(analyzer=analyzer).process_raw_logs(line)
 
     assert result["incident_report"]["anomalies"][0]["service_name"] == "unattributed"
@@ -161,9 +182,8 @@ def test_model_rows_are_never_replaced(sample_raw_logs, mock_analyzer):
 
 
 def test_records_the_error_lines_the_model_never_saw():
-    """A burst larger than the context window says how much the analysis skipped."""
-    analyzer = MagicMock()
-    analyzer.analyze_logs.return_value = _report_without_anomalies()
+    """A burst larger than the ceiling says how much the analysis skipped."""
+    analyzer = offline_analyzer(_report_without_anomalies())
     engine = IncidentTriageEngine(analyzer=analyzer, max_context_lines=2)
 
     result = engine.process_raw_logs(sample_text("medium", seed=SAMPLE_SEED))
@@ -173,20 +193,54 @@ def test_records_the_error_lines_the_model_never_saw():
     assert meta["error_logs_analyzed"] > 2
     assert meta["error_lines_beyond_context"] == meta["error_logs_analyzed"] - 2
     assert len(result["incident_report"]["anomalies"]) == 2
+    # With no window in effect, the ceiling is what decided the size, and the report
+    # says so rather than naming a context window nothing read.
+    assert meta["context_window_source"] == SOURCE_NOT_APPLICABLE
+    assert meta["context_line_ceiling"] == 2
+
+
+def test_a_small_endpoint_allocation_shortens_the_prompt_below_the_ceiling():
+    """The prompt is sized from the room the endpoint holds, not from the line ceiling.
+
+    Fifty lines is the ceiling, but instructions, schema and reserved reply room leave
+    far less than fifty lines of context on a small allocation, and sending the ceiling
+    anyway is the request that errors. The budget cuts the lines to fit, and the report
+    records both numbers so a reader can see which limit was the one that stopped it.
+    """
+    analyzer = offline_analyzer(_report_without_anomalies())
+    analyzer.mode = "ollama"
+    analyzer.model = "llama3.2"
+    analyzer.context_window.return_value = ContextWindow(
+        4000, SOURCE_HOST_ALLOCATION, "allocated by http://localhost:11434 for llama3.2"
+    )
+    analyzer.prompt_overhead_tokens.return_value = 2000
+    engine = IncidentTriageEngine(analyzer=analyzer, max_context_lines=50)
+
+    result = engine.process_raw_logs(sample_text("large", seed=SAMPLE_SEED))
+    meta = result["metadata"]
+
+    assert meta["context_line_ceiling"] == 50
+    assert meta["context_budget_lines"] < 50
+    assert meta["context_lines_sent"] == meta["context_budget_lines"]
+    assert meta["context_window_tokens"] == 4000
+    assert meta["context_window_source"] == SOURCE_HOST_ALLOCATION
+    assert meta["prompt_tokens_estimate"] <= 4000
+    assert meta["error_lines_beyond_context"] > meta["error_logs_analyzed"] - 50
 
 
 def test_clean_stream_is_left_clean():
     """Backfill is a repair for a silent under-report, not a reason to invent failures."""
-    analyzer = MagicMock()
-    analyzer.analyze_logs.return_value = IncidentReport(
-        incident_id="INC-2026-103",
-        title="Traffic within normal bounds",
-        severity=SeverityLevel.LOW,
-        summary="No failing lines in the stream.",
-        affected_services=["api-gateway"],
-        anomalies=[],
-        recommended_actions=["None"],
-        requires_escalation=False,
+    analyzer = offline_analyzer(
+        IncidentReport(
+            incident_id="INC-2026-103",
+            title="Traffic within normal bounds",
+            severity=SeverityLevel.LOW,
+            summary="No failing lines in the stream.",
+            affected_services=["api-gateway"],
+            anomalies=[],
+            recommended_actions=["None"],
+            requires_escalation=False,
+        )
     )
 
     result = IncidentTriageEngine(analyzer=analyzer).process_raw_logs(
