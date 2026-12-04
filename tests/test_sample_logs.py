@@ -11,6 +11,7 @@ import math
 import pytest
 from fastapi.testclient import TestClient
 from src.api import app
+from src.config import settings
 from src.log_parser import analyze_logs, parse_log_line
 from src.sample_logs import (
     MIN_SUCCESS_SHARE,
@@ -124,3 +125,28 @@ def test_sample_endpoint_rejects_unknown_size():
 
 def test_sample_endpoint_defaults_to_small():
     assert len(client.get("/api/v1/sample_logs").text.splitlines()) == SIZES["small"]
+
+
+@pytest.mark.parametrize("size", sorted(SIZES))
+def test_a_burst_fits_the_byte_ceiling(size: str):
+    """Every chip has to draw a stream the API accepts.
+
+    Issue #65 found the largest chip drawing about 66 KB against a 32,000-byte ceiling, so
+    pressing it produced a refusal and no report at all: the dashboard promised a burst the
+    pipeline would not read. The ceiling is read from settings rather than written as a
+    number here, so raising it moves this guarantee with it, and the check runs over fresh
+    draws because line length changes with whichever incident the draw produced.
+    """
+    ceiling = settings.TRIAGE_MAX_LOG_BYTES
+    draws = [len(sample_text(size).encode()) for _ in range(10)]
+    assert max(draws) <= ceiling, f"{size} drew {max(draws)} bytes over {ceiling}"
+
+
+def test_the_largest_chip_is_accepted_by_triage():
+    """The acceptance an operator actually sees: the chip a first run reaches for must
+    answer with a report, not with a 413 telling them to send a narrower window that the
+    dashboard has no control for."""
+    burst = sample_text("large")
+    response = client.post("/api/v1/triage", json={"raw_logs": burst})
+    assert response.status_code == 200, response.text
+    assert response.json()["metadata"]["total_logs_ingested"] == SIZES["large"]

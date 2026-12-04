@@ -250,3 +250,50 @@ def test_clean_stream_is_left_clean():
     assert result["incident_report"]["anomalies"] == []
     assert result["metadata"]["anomaly_source"] == "model"
     assert result["metadata"]["error_lines_beyond_context"] == 0
+
+
+def test_retrieved_runbooks_become_a_block_the_prompt_is_grounded_in(monkeypatch):
+    """Matches turn into one block per runbook, and a match without a title says so.
+
+    Retrieval is faked here rather than indexed: the offline suite must not load an
+    embedding model, and the block the analyzer receives is the thing worth pinning. The
+    largest sample burst used to cover this by happening to match a real index, so the
+    guarantee rode on whichever draw the chip produced.
+    """
+    matches = [
+        {
+            "content": "Restart the pgbouncer pool.",
+            "metadata": {"title": "Pool exhaustion"},
+        },
+        {"content": "Drain the node before restarting it.", "metadata": {}},
+    ]
+    store = MagicMock()
+    store.query_runbooks.return_value = matches
+    monkeypatch.setattr("src.vector_store.get_vector_store", lambda: store)
+
+    context, count, warning = IncidentTriageEngine(
+        use_runbooks=True, runbook_top_k=2
+    )._retrieve_runbooks("pool exhausted")
+
+    assert count == 2
+    assert warning is None
+    assert context.splitlines()[0] == "--- Runbook: Pool exhaustion ---"
+    assert "Restart the pgbouncer pool." in context
+    assert "Runbook: untitled" in context
+    assert store.query_runbooks.call_args.args[0] == "pool exhausted"
+    assert store.query_runbooks.call_args.kwargs["n_results"] == 2
+
+
+def test_retrieved_runbooks_name_an_empty_index_without_inventing_one(monkeypatch):
+    """A host that answers with no matches is reported as no matches, not as a runbook."""
+    store = MagicMock()
+    store.query_runbooks.return_value = []
+    monkeypatch.setattr("src.vector_store.get_vector_store", lambda: store)
+
+    context, count, warning = IncidentTriageEngine(
+        use_runbooks=True
+    )._retrieve_runbooks("pool exhausted")
+
+    assert context == ""
+    assert count == 0
+    assert warning is None

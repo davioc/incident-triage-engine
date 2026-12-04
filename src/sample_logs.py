@@ -28,7 +28,12 @@ BASE_TIME = datetime(2026, 11, 28, 9, 12, 0, tzinfo=timezone.utc)
 
 SMALL_COUNT = 5
 MEDIUM_COUNT = 60
-LARGE_COUNT = 600
+# The largest chip is set by the byte ceiling a request may carry, not by how much
+# traffic a demo could show. A burst over `Settings.TRIAGE_MAX_LOG_BYTES` is refused
+# before any analysis, so a chip drawing one promised a stream the API would not
+# accept. Lines come out near 115 bytes each, so 250 lines stays under 32,000 with
+# room for the longest draw; `tests/test_sample_logs.py` holds that over fresh draws.
+LARGE_COUNT = 250
 
 SIZES = {
     "small": SMALL_COUNT,
@@ -38,7 +43,7 @@ SIZES = {
 
 # The two failures a saturated cloud stack logs most often, spelled once so the arc and
 # the traffic around it describe the same fault. `{...}` placeholders are filled per
-# line, which is what keeps a 600-line burst from being one repeated string.
+# line, which is what keeps a 250-line burst from being one repeated string.
 POOL_MESSAGE = (
     "pgbouncer: server pool exhausted (max_pool_size=20)"
     " pool={pool} host={pool_host}"
