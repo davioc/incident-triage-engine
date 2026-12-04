@@ -475,13 +475,17 @@ different burst rather than the same text. The draw keeps most requests succeedi
 because a burst where every line failed reads as a total outage rather than an incident,
 and timestamps are assigned after the lines are shuffled so the burst reads forward.
 
-Two rules hold it in place. Every line is written in a shape `parse_log_line` accepts,
+Three rules hold it in place. Every line is written in a shape `parse_log_line` accepts,
 because the pattern anchors at the start of the line and `process_raw_logs` strips only
 the whole string, so an indented fixture lands in `metadata.unparseable_lines` while a
-report still renders — which is what issue #16 hid. And an unknown size answers 400
+report still renders — which is what issue #16 hid. An unknown size answers 400
 naming the accepted sizes rather than returning an empty burst, which would read as a
-sample with nothing in it. `tests/test_sample_logs.py` parses every line of every size and
-checks the burst carries failures and mostly succeeding requests;
+sample with nothing in it. And every size stays inside `TRIAGE_MAX_LOG_BYTES`, the ceiling a
+request may carry, because a chip that draws past it is refused before any analysis and shows
+no report at all: the defect issue #65 found when *large* drew about 66 KB against a
+32,000-byte limit. `tests/test_sample_logs.py` parses every line of every size, checks the
+burst carries failures and mostly succeeding requests, and holds the byte ceiling over fresh
+draws;
 `tests/test_dashboard.py` checks the chips name sizes the endpoint serves and that the
 info line sits above them.
 
@@ -526,7 +530,7 @@ is the one saturated fill on the input pane besides the submit button. The chips
   many reached the model, and in amber how many were not sent. The line then names what the
   request was sized against - an allocation the host reported, a number set in
   `TRIAGE_MODEL_CONTEXT_TOKENS`, or an assumed default - followed by where to widen it,
-  because a reader judging a report over a 600-line burst needs to know which limit stopped
+  because a reader judging a report over the largest sample burst needs to know which limit stopped
   the prompt and whether that limit was read or guessed. An estimate is labeled as one. It is
   a metric block, so it takes the mono role every other count uses, and it appears only once a
   report exists. The space under the card at wide widths is filled with those numbers rather

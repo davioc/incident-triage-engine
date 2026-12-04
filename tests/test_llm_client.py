@@ -330,3 +330,24 @@ def test_openai_prompt_carries_the_same_instruction(mock_openai_class):
     assert "In affected_services, name every service" in prompt
     assert "In anomalies, list up to five distinct failures" in prompt
     assert kwargs["tool_choice"]["function"]["name"] == REPORT_TOOL_NAME
+
+
+def test_mock_report_puts_a_retrieved_runbook_first():
+    """Grounding changes the actions a report recommends, and names where it came from.
+
+    The offline report is what answers when no model is loaded, so the runbook line has to
+    be in its copy as well as in a model's prompt. Asserted on the block the analyzer is
+    handed rather than on a real index: the largest sample burst used to cover this by
+    happening to match indexed runbooks, which made the guarantee depend on a draw.
+    """
+    report = StructuredLogAnalyzer(mode="mock").analyze_logs(
+        "2026-11-28 09:12:04 [ERROR] 500 5200ms - pgbouncer: server pool exhausted",
+        runbook_context=(
+            "--- Runbook: PgBouncer pool exhaustion ---\n"
+            "Restart the pool and raise max_pool_size."
+        ),
+    )
+
+    assert report.recommended_actions[0] == "Follow runbook: PgBouncer pool exhaustion"
+    assert "Restart the pool and raise max_pool_size." not in report.recommended_actions
+    assert len(report.recommended_actions) > 1

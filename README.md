@@ -321,6 +321,8 @@ the window a model card advertises:
   ceiling are counted in the report as lines that were not sent.
 - `TRIAGE_MAX_LOG_BYTES` (32,000 bytes) refuses an oversized stream with 413 instead of
   analyzing a clipped one; webhook bodies are held to `WEBHOOK_MAX_BODY_BYTES` the same way.
+  The dashboard's sample sizes are built to stay inside it, so pressing a chip writes a burst
+  the pipeline reads rather than a stream it refuses.
 
 Token counts are estimated as characters divided by four, and anything derived from an
 estimate is labeled as one.

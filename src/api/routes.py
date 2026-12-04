@@ -1544,7 +1544,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         )
 
     # What stage 1 read, how much of it reached the model, and what the request was
-    # sized against. A 600-line burst is cut to whatever fits the context the answering
+    # sized against. The largest chip is cut to whatever fits the context the answering
     # endpoint holds, so a report over that stream states which lines it read, how many
     # were left out, and whether the limit it used was a fact from the host or an
     # assumption this process had to make.
