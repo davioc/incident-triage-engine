@@ -136,7 +136,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `degraded`, `duration_ms`, `storage`. |
+| `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `chunks_reviewed`, `summary_passes_failed`, `lines_reviewed_total`, `lines_summarized`, `lines_unread`, `anomaly_provenance`, `degraded`, `duration_ms`, `storage`. |
 | `GET /api/v1/health` | Version, mode, storage state and reason, and the `server` block naming the answering process. `/health` renders the same facts as glass. |
 | `GET /api/v1/ready` | Whether this deployment can serve work now: `ready` plus one check per dependency it can test. Storage disabled still answers `200` with the reason; a database configured but unreachable, or a backend that cannot answer for its mode, is `503`. In Ollama mode the check asks that host for its model list, bounded by a three-second timeout. |
 | `GET /api/v1/mode`, `POST /api/v1/mode?mode=…&model=…` | Which backend is active, and switching it for this process without editing `.env` or restarting. Switching to `openai` without a key is a `400` that leaves the previous backend in place. |

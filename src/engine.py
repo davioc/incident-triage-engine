@@ -10,7 +10,13 @@ from src.config import settings
 from src.context_budget import fit_lines
 from src.log_parser import parse_log_line
 from src.llm_client import StructuredLogAnalyzer
-from src.schema import IncidentReport, LogAnomaly, SeverityLevel
+from src.log_lines import anomaly_from_entry
+from src.reduction import (
+    build_digest,
+    chunk_remaining_lines,
+    cluster_error_lines,
+)
+from src.schema import IncidentReport, SeverityLevel
 
 logger = logging.getLogger("incident-triage-engine.engine")
 
@@ -18,40 +24,6 @@ logger = logging.getLogger("incident-triage-engine.engine")
 # except the failure list. Stage 1 already holds the filtered lines, so these carry
 # the real log lines and are labeled as pipeline rows, never as model output.
 ANOMALY_BACKFILL_LIMIT = 5
-UNATTRIBUTED_SERVICE = "unattributed"
-
-# Keys that name a system component. Parameter keys such as `attempt`, `path` and
-# `max_pool_size` describe a request rather than a service, so they are not a valid
-# attribution and would put a parameter name where a service name belongs.
-SERVICE_KEYS = ("host", "container", "pod", "service", "svc", "upstream")
-
-
-def service_from_message(message: str) -> str:
-    """The component a log line names, read from the keys that carry a host.
-
-    Returns `UNATTRIBUTED_SERVICE` rather than guessing: a line that names no component
-    says so instead of inventing one out of a parameter token.
-    """
-    for part in message.split():
-        key, separator, value = part.partition("=")
-        if not separator:
-            continue
-        candidate = value.strip().strip("\"'")
-        if key.lower() in SERVICE_KEYS and candidate:
-            return candidate.split(":")[0]
-    return UNATTRIBUTED_SERVICE
-
-
-def anomaly_from_entry(entry: Dict[str, Any], line: str) -> LogAnomaly:
-    """A pipeline row for one filtered log line: the line is quoted, not paraphrased."""
-    status = entry.get("status", 0)
-    return LogAnomaly(
-        timestamp=entry.get("timestamp", "unknown"),
-        service_name=service_from_message(entry.get("message", "")),
-        error_code=str(status) if status >= 400 else entry.get("level", "ERR"),
-        message=entry.get("message", "")[:200],
-        raw_log_line=line,
-    )
 
 
 class IncidentTriageEngine:
@@ -195,6 +167,72 @@ class IncidentTriageEngine:
 
         degraded_reason = getattr(analyzer, "degraded_reason", None)
 
+        # Reduction passes: the error lines the first pass left out are clustered by
+        # failure signature, service and time bucket, then reviewed in bounded summary
+        # chunks within the budget the window computed. A burst larger than the budget
+        # still accounts for every error line, and a summary pass that fails is reported
+        # as unread rather than folded into a confident report.
+        leftover = error_entries[len(context_lines) :]
+        clusters = cluster_error_lines(leftover)
+        digest = build_digest(clusters)
+        chunks = chunk_remaining_lines(leftover, budget_lines)
+        # Leftover beyond the chunk cap is counted as unread rather than dropped
+        # silently, so the report accounts for every error line.
+        chunked_leftover = sum(len(chunk) for chunk in chunks)
+        unread_beyond_chunks = len(leftover) - chunked_leftover
+
+        summary_passes = 0
+        summary_passes_failed = 0
+        lines_summarized = 0
+        lines_unread = 0
+        chunk_summaries: List[str] = []
+        for chunk in chunks:
+            chunk_lines = [
+                f"{e['timestamp']} [{e['level']}] {e['status']} "
+                f"{e['latency_ms']}ms - {e['message']}"
+                for e in chunk
+            ]
+            chunk_text = "\n".join(chunk_lines)
+            # A summary pass that degrades or raises is recorded as unread, not
+            # folded into the report.
+            prior_degraded = getattr(analyzer, "degraded_reason", None)
+            try:
+                summary_report = analyzer.analyze_logs(chunk_text)
+            except Exception:
+                summary_passes_failed += 1
+                lines_unread += len(chunk)
+                logger.warning(
+                    "A summary pass for %d lines raised and was recorded " "as unread.",
+                    len(chunk),
+                )
+                continue
+            now_degraded = getattr(analyzer, "degraded_reason", None)
+            if now_degraded != prior_degraded and now_degraded is not None:
+                summary_passes_failed += 1
+                lines_unread += len(chunk)
+                logger.warning(
+                    "A summary pass for %d lines degraded and was "
+                    "recorded as unread.",
+                    len(chunk),
+                )
+                continue
+            summary_passes += 1
+            lines_summarized += len(chunk)
+            chunk_summaries.append(summary_report.summary)
+
+        lines_unread += unread_beyond_chunks
+
+        # Fold the chunk summaries and the leftover digest into the report the
+        # dashboard shows, so the report describes the whole stream and says how
+        # much of it came from a summary rather than a line read directly.
+        folded_summary = report.summary
+        if chunk_summaries:
+            folded_summary += "\n\nSummary passes reviewed:\n"
+            folded_summary += "\n".join(chunk_summaries)
+        if digest:
+            folded_summary += "\n\nLeftover digest:\n" + digest
+        report = report.model_copy(update={"summary": folded_summary})
+
         # A local model can answer with the summary, severity and service list filled
         # and the anomaly array empty. Stage 1 already filtered the failing lines, so
         # the rows are written from them and recorded as pipeline rows: a real incident
@@ -253,6 +291,19 @@ class IncidentTriageEngine:
                 "prompt_tokens_estimate": prompt_estimate,
                 "anomaly_source": anomaly_source,
                 "anomalies_backfilled": anomalies_backfilled,
+                # Pass accounting for the reduction passes: how much of the stream the
+                # reduction actually reviewed, so a reader can see whether the leftover
+                # lines were summarized or left unread.
+                "chunks_reviewed": summary_passes,
+                "summary_passes_failed": summary_passes_failed,
+                "lines_reviewed_total": len(context_lines) + lines_summarized,
+                "lines_summarized": lines_summarized,
+                "lines_unread": lines_unread,
+                # Whether the anomaly rows came from lines read directly or from
+                # summary coverage, so a reader can tell which rows were summarized.
+                "anomaly_provenance": (
+                    "summary" if chunk_summaries or digest else "direct"
+                ),
                 "requires_escalation": report.requires_escalation,
                 "analysis_mode": getattr(analyzer, "mode", None),
                 "model": getattr(analyzer, "model", None),

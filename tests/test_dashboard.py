@@ -551,6 +551,9 @@ def test_report_says_what_the_pipeline_read():
                 "error_logs_analyzed": 210,
                 "context_lines_sent": 50,
                 "error_lines_beyond_context": 160,
+                "chunks_reviewed": 2,
+                "summary_passes_failed": 1,
+                "lines_unread": 160,
                 "context_window_tokens": 32768,
                 "context_window_source": SOURCE_HOST_ALLOCATION,
                 "prompt_tokens_estimate": 1580,
@@ -565,7 +568,9 @@ def test_report_says_what_the_pipeline_read():
     assert "lines read: 600" in fragment
     assert "error lines: 210" in fragment
     assert "sent 50 of 210 error lines" in fragment
-    assert "160 error lines were not sent" in fragment
+    assert "summary passes reviewed: 2" in fragment
+    assert "1 summary pass(es) recorded as unread" in fragment
+    assert "160 lines left unread after reduction" in fragment
     assert "sized against a 32,768-token allocation reported by the host" in fragment
     assert "prompt estimated at 1,580 tokens" in fragment
     assert "unparseable: 4" in fragment
