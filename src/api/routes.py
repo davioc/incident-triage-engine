@@ -1559,11 +1559,20 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             facts.append(
                 f"sent {_esc(sent)} of {_esc(meta.get('error_logs_analyzed'))} error lines"
             )
-        beyond = meta.get("error_lines_beyond_context") or 0
-        if beyond:
+        summary_passes = meta.get("chunks_reviewed") or 0
+        failed = meta.get("summary_passes_failed") or 0
+        unread = meta.get("lines_unread") or 0
+        if summary_passes:
+            facts.append(f"summary passes reviewed: {_esc(summary_passes)}")
+        if failed:
             facts.append(
                 f'<span class="{AMBER_FLAG_CLASSES}">'
-                f"{_esc(beyond)} error lines were not sent</span>"
+                f"{_esc(failed)} summary pass(es) recorded as unread</span>"
+            )
+        if unread:
+            facts.append(
+                f'<span class="{AMBER_FLAG_CLASSES}">'
+                f"{_esc(unread)} lines left unread after reduction</span>"
             )
         sizing = _sizing_note(meta)
         if sizing:
