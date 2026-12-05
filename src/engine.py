@@ -4,8 +4,11 @@ analysis, and alert payload formatting.
 """
 
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from src.cancellation import CancelToken, TriageCancelled
 from src.config import settings
 from src.context_budget import fit_lines
 from src.log_parser import parse_log_line
@@ -25,6 +28,13 @@ logger = logging.getLogger("incident-triage-engine.engine")
 # except the failure list. Stage 1 already holds the filtered lines, so these carry
 # the real log lines and are labeled as pipeline rows, never as model output.
 ANOMALY_BACKFILL_LIMIT = 5
+
+# Worker pool for analyzer calls that a cancel token watches. A guarded call runs
+# in one of these while the caller's thread polls the token, so stopping a run
+# does not wait on the model and does not kill a thread mid-call.
+_ANALYZE_EXECUTOR = ThreadPoolExecutor(
+    max_workers=8, thread_name_prefix="triage-analyze"
+)
 
 
 class IncidentTriageEngine:
@@ -94,6 +104,7 @@ class IncidentTriageEngine:
         raw_logs: str,
         max_context_lines: Optional[int] = None,
         progress: Optional[Callable[[str], None]] = None,
+        cancel_token: Optional[CancelToken] = None,
     ) -> Dict[str, Any]:
         """
         Full triage pipeline (ADR 0001 stages 1-4; stage 5 rendering is the API layer):
@@ -108,12 +119,48 @@ class IncidentTriageEngine:
         progress is an optional callback invoked with the stage name as the pipeline
         crosses each boundary (issue #75), so a background job can report where it is.
         It is never called for CLI or webhook runs, which have no progress surface.
+
+        cancel_token is the operator's stop flag (issue #75): between stages the
+        pipeline raises TriageCancelled, and a model call in flight is aborted by
+        closing its connection. CLI and webhook runs pass no token.
         """
         ceiling = max_context_lines or self.max_context_lines
 
         def note(stage: str) -> None:
+            if cancel_token is not None:
+                cancel_token.check()
             if progress is not None:
                 progress(stage)
+
+        def guarded_analyze(
+            log_batch: str, runbook_context: Optional[str] = None
+        ) -> IncidentReport:
+            """Run one analyzer call, watching the cancel token while it works.
+
+            Without a token the call runs inline, as before. With one it runs in a
+            worker thread while this thread polls the token: a stage boundary cannot
+            interrupt a call already in flight, and closing the connection is the
+            only reliable interruption of a non-streaming model call, so a token
+            that fires mid-call aborts the connection and raises.
+            """
+            if cancel_token is not None and cancel_token.cancelled:
+                raise TriageCancelled("Triage stopped by the operator.")
+            analyzer = self._get_analyzer()
+            if cancel_token is None:
+                return analyzer.analyze_logs(log_batch, runbook_context=runbook_context)
+            future = _ANALYZE_EXECUTOR.submit(
+                analyzer.analyze_logs, log_batch, runbook_context
+            )
+            while not future.done():
+                if cancel_token.cancelled:
+                    abort = getattr(analyzer, "abort_inflight", None)
+                    if abort is not None:
+                        abort()
+                    raise TriageCancelled(
+                        "Triage stopped by the operator during the model call."
+                    )
+                time.sleep(0.1)
+            return future.result()
 
         # Stage 1: Filter and compress logs to isolate anomalies
         lines = [line for line in raw_logs.strip().splitlines() if line.strip()]
@@ -205,7 +252,7 @@ class IncidentTriageEngine:
         compressed_context = "\n".join(context_lines)
 
         note("analyzing")
-        report: IncidentReport = analyzer.analyze_logs(
+        report: IncidentReport = guarded_analyze(
             compressed_context, runbook_context=runbook_context
         )
 
@@ -239,10 +286,13 @@ class IncidentTriageEngine:
             ]
             chunk_text = "\n".join(chunk_lines)
             # A summary pass that degrades or raises is recorded as unread, not
-            # folded into the report.
+            # folded into the report. A cancelled run is not unread work: it
+            # stops the pipeline instead.
             prior_degraded = getattr(analyzer, "degraded_reason", None)
             try:
-                summary_report = analyzer.analyze_logs(chunk_text)
+                summary_report = guarded_analyze(chunk_text)
+            except TriageCancelled:
+                raise
             except Exception:
                 summary_passes_failed += 1
                 lines_unread += len(chunk)

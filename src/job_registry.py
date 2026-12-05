@@ -18,6 +18,8 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.cancellation import CancelToken
+
 logger = logging.getLogger(__name__)
 
 # The stages a job moves through, in order. "received" is set when the job is
@@ -66,6 +68,10 @@ class JobRegistry:
             "finished_at": None,
             "result": None,
             "error": None,
+            "cancel_requested": False,
+            # The stop flag the runner watches. Control, not status: get() strips
+            # it so a poller never reads the object the cancel endpoint raises on.
+            "token": CancelToken(),
         }
         with self._lock:
             self._jobs[job["id"]] = job
@@ -117,11 +123,57 @@ class JobRegistry:
             extra={"event": "triage_job", "job_id": job_id, "status_code": status_code},
         )
 
+    def cancel(self, job_id: str) -> bool:
+        """Ask a running job to stop; the run ends itself at the next check.
+
+        Returns False for an unknown or already-finished job: stopping a run that
+        is over is a no-op, and the endpoint answers 409 rather than pretending.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job["status"] != "running":
+                return False
+            job["cancel_requested"] = True
+            token = job.get("token")
+            if token is not None:
+                token.cancel()
+        logger.info(
+            "triage job cancel requested",
+            extra={"event": "triage_job", "job_id": job_id, "stage": job["stage"]},
+        )
+        return True
+
+    def token_for(self, job_id: str) -> Optional[CancelToken]:
+        """The stop flag the runner must watch, or None for an unknown job."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            return job.get("token") if job is not None else None
+
+    def mark_cancelled(self, job_id: str) -> None:
+        """End a job as stopped by the operator. Distinct from failed: nothing
+        erred, the run was asked to stop and did, so the dashboard says Stopped
+        rather than naming an error. The stage stays where the run stopped."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job["status"] != "running":
+                return
+            job["status"] = "cancelled"
+            job["stage"] = "cancelled"
+            job["finished_at"] = time.time()
+        logger.info(
+            "triage job cancelled",
+            extra={"event": "triage_job", "job_id": job_id},
+        )
+
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Return a shallow copy of the job record, or None if unknown."""
         with self._lock:
             job = self._jobs.get(job_id)
-            return dict(job) if job is not None else None
+            if job is None:
+                return None
+            view = dict(job)
+            view.pop("token", None)
+            return view
 
     def clear(self) -> None:
         """Forget every job. Used by tests; the API never clears the registry."""

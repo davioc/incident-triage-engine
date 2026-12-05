@@ -78,6 +78,12 @@ class Settings(BaseSettings):
     # request that is about to fail anyway.
     TRIAGE_CONTEXT_PROBE_TIMEOUT: float = 3.0
 
+    # How long a single model call may take before the connection is closed. A call
+    # that exceeds it raises the SDK's timeout error, which the analyzer's failure
+    # policy turns into a degraded heuristic report, so a looping or hung model
+    # degrades instead of hanging the run.
+    TRIAGE_INFERENCE_TIMEOUT: float = 120.0
+
     # Engine log lines are JSON objects by default, which is what a container's log
     # viewer filters on. A person watching a terminal can ask for the readable form with
     # TRIAGE_LOG_FORMAT=text; uvicorn keeps its own access lines either way.

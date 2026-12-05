@@ -378,11 +378,19 @@
             <!-- Triage progress (issue #75): hidden until a run starts, then filled by
                  the job flow script at the foot of the page. Every poll replaces the
                  stage chips with the stage the registry is reporting and the backend
-                 answering, so the bar can never drift ahead of the run. -->
+                 answering, so the bar can never drift ahead of the run. The Stop
+                 button appears once the job exists and cancels it through the job
+                 registry; a cancelled run ends with a notice, not a report. -->
             <div id="triage-progress" class="hidden mb-4 px-3 py-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10">
                 <div class="flex items-center justify-between gap-2">
                     <p id="triage-progress-backend" class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300"></p>
-                    <p id="triage-progress-elapsed" class="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap"></p>
+                    <div class="flex items-center gap-2">
+                        <button id="triage-stop" type="button" onclick="stopTriageRun()"
+                                class="hidden px-2 py-0.5 rounded border border-red-500/40 text-[10px] font-semibold uppercase tracking-wider text-red-600 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-60 disabled:cursor-not-allowed">
+                            Stop
+                        </button>
+                        <p id="triage-progress-elapsed" class="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap"></p>
+                    </div>
                 </div>
                 <ol id="triage-progress-stages" class="mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-[10px] font-mono"></ol>
             </div>
@@ -530,6 +538,7 @@
             done: 'Done',
         };
         let triagePollTimer = null;
+        let triageCurrentJobId = null;
 
         function submitTriage(event) {
             event.preventDefault();
@@ -567,7 +576,11 @@
                     return body;
                 })
                 .then((job) => {
-                    if (job) pollTriageJob(job.job_id);
+                    if (job) {
+                        triageCurrentJobId = job.job_id;
+                        showStopButton(true);
+                        pollTriageJob(job.job_id);
+                    }
                 })
                 .catch(() => {
                     showRequestErrorText('Could not reach the triage endpoint.', 0);
@@ -593,6 +606,11 @@
                                 ? job.error.detail
                                 : 'The triage job failed.';
                             showRequestErrorText(detail, (job.error && job.error.status_code) || 500);
+                            endTriageRun();
+                            return;
+                        }
+                        if (job.status === 'cancelled') {
+                            showStoppedNotice();
                             endTriageRun();
                             return;
                         }
@@ -637,9 +655,62 @@
 
         function endTriageRun() {
             clearTriagePoll();
+            triageCurrentJobId = null;
+            showStopButton(false);
             showSpinner(false);
             hideProgress();
             setSubmitDisabled(false);
+        }
+
+        function stopTriageRun() {
+            if (!triageCurrentJobId) return;
+            const button = document.getElementById('triage-stop');
+            if (button) {
+                button.disabled = true;
+                button.textContent = 'Stopping…';
+            }
+            fetch(`/api/v1/triage/jobs/${encodeURIComponent(triageCurrentJobId)}/cancel`, {
+                method: 'POST',
+            })
+                .then((response) => {
+                    if (!response.ok && response.status !== 409) {
+                        // The run is still going: hand the button back so the
+                        // operator can try again. A 409 means the run just
+                        // finished on its own; the next poll settles the bar.
+                        restoreStopButton();
+                        showRequestErrorText('The stop request did not land; the run is still going.', 0);
+                    }
+                })
+                .catch(() => {
+                    restoreStopButton();
+                    showRequestErrorText('Could not reach the cancel endpoint.', 0);
+                });
+        }
+
+        function restoreStopButton() {
+            const button = document.getElementById('triage-stop');
+            if (button) {
+                button.disabled = false;
+                button.textContent = 'Stop';
+            }
+        }
+
+        function showStopButton(visible) {
+            const button = document.getElementById('triage-stop');
+            if (!button) return;
+            if (visible) {
+                restoreStopButton();
+                button.classList.remove('hidden');
+            } else {
+                button.classList.add('hidden');
+            }
+        }
+
+        function showStoppedNotice() {
+            const results = document.getElementById('triage-results');
+            if (results) {
+                results.innerHTML = '<div class="px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/10 text-sm text-amber-700 dark:text-amber-300">Triage stopped. A cancelled run produces no report.</div>';
+            }
         }
 
         function clearTriagePoll() {
@@ -659,6 +730,7 @@
         function showProgress(backendText) {
             const panel = document.getElementById('triage-progress');
             if (panel) panel.classList.remove('hidden');
+            showStopButton(false);
             const backend = document.getElementById('triage-progress-backend');
             if (backend) backend.textContent = backendText;
             renderStageChips('received', ['received']);
