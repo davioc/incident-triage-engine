@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.config import settings
 from src.context_budget import fit_lines
 from src.log_parser import parse_log_line
+from src.provider_log_shapes import adapt_provider_text
 from src.llm_client import StructuredLogAnalyzer
 from src.log_lines import anomaly_from_entry
 from src.reduction import (
@@ -105,17 +106,44 @@ class IncidentTriageEngine:
 
         # Stage 1: Filter and compress logs to isolate anomalies
         lines = [line for line in raw_logs.strip().splitlines() if line.strip()]
-        parsed_entries = [
-            entry for line in lines if (entry := parse_log_line(line)) is not None
-        ]
 
-        # Unparseable lines are counted instead of being dropped silently.
-        unparseable = len(lines) - len(parsed_entries)
+        # Provider log shapes (issue #71) are adapted onto the parsed-entry shape
+        # before anything downstream sees them, so a CloudWatch batch, a CloudTrail
+        # delivery document, a Cloud Logging entry list, nginx access lines or
+        # Kubernetes container lines triage like native logs. Anything the adapters
+        # do not recognize stays the native parser's to handle.
+        adaptation = adapt_provider_text(raw_logs)
+        if adaptation is not None:
+            parsed_entries = adaptation["entries"]
+            provider_shape: Optional[str] = adaptation["shape"]
+            unmapped_fields: Dict[str, int] = adaptation["unmapped_fields"]
+            unparseable = adaptation["missed_lines"]
+            logger.info(
+                "Adapted %s record(s) from %s logs onto the parsed-entry shape.",
+                len(parsed_entries),
+                provider_shape,
+            )
+        else:
+            parsed_entries = [
+                entry for line in lines if (entry := parse_log_line(line)) is not None
+            ]
+            provider_shape = None
+            unmapped_fields = {}
+            # Unparseable lines are counted instead of being dropped silently.
+            unparseable = len(lines) - len(parsed_entries)
+
         if unparseable:
+            # The denominator is the number of input units the shape saw: native
+            # counts lines, an adaptation counts records it was handed.
+            if provider_shape is None:
+                units = len(lines)
+            else:
+                units = len(parsed_entries) + unparseable
             logger.warning(
-                "%d of %d log lines did not match the expected log format.",
+                "%d of %d log lines did not match the %s format.",
                 unparseable,
-                len(lines),
+                units,
+                provider_shape or "expected log",
             )
 
         # Extract errors based on level or HTTP status >= 400
@@ -270,6 +298,11 @@ class IncidentTriageEngine:
                 "total_logs_ingested": len(parsed_entries),
                 "error_logs_analyzed": len(error_entries),
                 "unparseable_lines": unparseable,
+                # The provider shape the stream was adapted from, or null when the
+                # stream was native. Fields a shape carried that the parsed entry
+                # has no room for are counted and named, never dropped silently.
+                "provider_shape": provider_shape,
+                "unmapped_fields": unmapped_fields,
                 # What stage 1 handed to the model, so a reader can see how much of the
                 # stream the analysis actually looked at.
                 "context_lines_sent": len(context_lines),
