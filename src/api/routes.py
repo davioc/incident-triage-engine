@@ -37,6 +37,7 @@ from src.db import (
 )
 from src.engine import IncidentTriageEngine
 from src.llm_client import StructuredLogAnalyzer
+from src.provider_samples import PROVIDER_SHAPES, build_provider_sample
 from src.sample_logs import SIZES, sample_text
 from src.schema import IncidentReport, SeverityLevel
 from src.telemetry import elapsed_ms
@@ -634,27 +635,41 @@ async def readiness_check(request: Request) -> JSONResponse:
     response_model=None,
 )
 async def sample_logs(
-    size: str = Query("small", description="small, medium or large")
+    size: str = Query("small", description="small, medium or large"),
+    shape: Optional[str] = Query(
+        None, description="cloudwatch, cloudtrail, gcp_logging, nginx or kubernetes"
+    ),
 ) -> Union[PlainTextResponse, JSONResponse]:
     """
-    Serve a sample log burst for the dashboard as plain text.
+    Serve a sample log stream for the dashboard as plain text.
 
-    The lines come from `src/sample_logs.py`, which writes them in the shapes
-    `parse_log_line` accepts, so pressing a size never reports its own input as
-    unparseable. Each request draws a fresh burst, which is what makes re-pressing a size
-    useful: the pane refills with a different incident rather than the same text. Plain
-    text is deliberate: the dashboard drops the body straight into the textarea, and the
-    request is not a triage, so nothing is stored or analyzed. An unknown size answers 400
-    naming the accepted sizes rather than returning an empty burst, which would look like
-    the sample had nothing in it.
+    With a `shape`, the body is that provider's stream — a CloudWatch event
+    batch, a CloudTrail delivery document, a Cloud Logging entry list, nginx
+    access lines or Kubernetes container lines — drawn by
+    `src/provider_samples.py` so a shape chip fills the pane with something the
+    engine adapts rather than counts as unparseable. Without one, the lines come
+    from `src/sample_logs.py`, which writes them in the shapes `parse_log_line`
+    accepts, so pressing a size never reports its own input as unparseable. Each
+    request draws a fresh stream, which is what makes re-pressing a chip useful:
+    the pane refills with a different incident rather than the same text. Plain
+    text is deliberate: the dashboard drops the body straight into the textarea,
+    and the request is not a triage, so nothing is stored or analyzed. An unknown
+    size or shape answers 400 naming what is accepted rather than returning an
+    empty stream, which would look like the sample had nothing in it.
     """
     try:
+        if shape is not None:
+            return PlainTextResponse(build_provider_sample(shape))
         return PlainTextResponse(sample_text(size))
     except ValueError as error:
         logger.warning("Rejected sample request: %s", error)
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
-            content={"error": str(error), "sizes": sorted(SIZES)},
+            content={
+                "error": str(error),
+                "sizes": sorted(SIZES),
+                "shapes": sorted(PROVIDER_SHAPES),
+            },
         )
 
 

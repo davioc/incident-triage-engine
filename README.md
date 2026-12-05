@@ -27,8 +27,9 @@ needs no key and no model; the fuller setup, including the path without Docker, 
 
 ## Dashboard
 
-The left column takes a pasted burst or one of the three sample-size chips; the right
-column shows the stored-report notice, the report card, and a provenance footer naming
+The left column takes a pasted burst, one of the three sample-size chips, or one of the
+five provider-shape chips (CloudWatch, CloudTrail, GCP Logging, nginx, Kubernetes); the
+right column shows the stored-report notice, the report card, and a provenance footer naming
 the backend that answered, the lines it read, and how many error lines never reached it.
 The header carries the navigation (*Dashboard*, *Health*, *Docs*), the theme toggle and
 the version badge. The image above is drawn from a running server by
@@ -100,6 +101,32 @@ with the reason, deliberately different from the 404 an unknown id gets; with on
 every triage writes a row and the response says whether it landed
 (`metadata.storage.stored`). An unreachable database never changes the analysis.
 
+### Accepted log shapes
+
+The parser's native format is `YYYY-MM-DD HH:MM:SS [LEVEL] STATUS LATENCYms - message`.
+Five provider shapes are adapted onto that same parsed-entry shape before analysis
+(`src/provider_log_shapes.py`), so a pasted delivery unit triages instead of landing in
+`metadata.unparseable_lines`:
+
+- **CloudWatch** — a `{"events": [...]}` batch, a JSON array of events, or one event per
+  line. Maps `timestamp` (epoch milliseconds or ISO) and `message`; the shape carries no
+  severity, so the level is derived from the message.
+- **CloudTrail** — a delivery file's `{"Records": [...]}` document or a bare array.
+  Gzipped delivery files are accepted as bytes. A record carrying `errorCode` is an
+  error line; every other field is counted in `metadata.unmapped_fields`, not dropped.
+- **Cloud Logging** — a JSON array or one entry per line. Maps `severity` (WARNING becomes
+  WARN, NOTICE and DEFAULT become INFO), `timestamp`, `httpRequest.status` and the
+  `textPayload`/`message` text.
+- **nginx** — combined-format access lines, with or without a trailing request time. The
+  level follows the status the same way the sample bursts do (5xx ERROR, 4xx WARN).
+- **Kubernetes** — CRI container lines (`<timestamp> stdout F <message>`). The level is
+  derived from the message, and the stream and tag are counted as unmapped fields.
+
+Every delivery unit these shapes describe exceeds the endpoint budget, so adapted entries
+travel the same chunked reduction passes as native lines; the `TRIAGE_MAX_LOG_BYTES`
+ceiling still refuses oversized batches with a 413 before analysis. The report metadata
+names the shape (`provider_shape`) and what did not map (`unmapped_fields`) on every run.
+
 ## Repository structure
 
 ```text
@@ -111,6 +138,8 @@ src/main.py         # Dashboard app (router + src/web/index.html at /)
 src/engine.py       # Parse -> runbook retrieval -> analyze -> alert payload
 src/llm_client.py   # mock / ollama / openai modes; json_schema for Ollama, tools for OpenAI
 src/log_parser.py   # Log line regex, metrics, synthetic log generator
+src/provider_log_shapes.py # Provider shapes mapped onto the parsed-entry shape
+src/provider_samples.py    # Provider-shaped sample streams for the shape chips
 src/schema.py       # SeverityLevel, LogAnomaly, IncidentReport (Pydantic v2)
 src/vector_store.py # ChromaDB runbook index (lazy, created on first use)
 src/db/models.py    # triage_reports table (SQLAlchemy 2.0, generic column types)
@@ -143,6 +172,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | `GET /api/v1/reports?limit=50&severity=HIGH`, `GET /api/v1/reports/{id}`, `DELETE /api/v1/reports/{id}` | Stored reports, newest first; the detail response carries provenance (mode, model, degraded reason, raw log, unparseable count). |
 | `GET /api/v1/reports/summary?limit=20` | Counts, the degraded count and up to `limit` newest rows (default 20, 1–20), plus whether storage is enabled. A dashboard request gets the HTML notice instead of JSON; the notice shows about ten rows and scrolls the rest. |
 | `GET /api/v1/sample_logs?size=small\|medium\|large` | Plain text the dashboard's size chips load into the input pane, drawn fresh per request. |
+| `GET /api/v1/sample_logs?shape=cloudwatch\|cloudtrail\|gcp_logging\|nginx\|kubernetes` | The same incident written in one provider shape, for the shape chips; an unknown shape answers 400 naming the accepted shapes. |
 | `GET /api/v1/webhooks` | The events each source accepts, the headers it signs, and whether a secret is configured. |
 | `POST /api/v1/webhooks/github`, `POST /api/v1/webhooks/linear` | Signed events, verified before parsing. See *Webhook events*. |
 | `/docs`, `/swagger` | The live schema in the dashboard's glass, and Swagger UI on its own page. |

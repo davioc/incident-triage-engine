@@ -217,7 +217,7 @@
                  much or whether it changed. -->
             <div id="sample-burst" class="mb-4">
                 <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono mb-1">
-                    Randomized cloud incident logs &middot; pick a size to fill the pane below
+                    Randomized cloud incident logs &middot; pick a size or a provider shape to fill the pane below
                 </p>
                 <div id="burst-size-chips" class="flex items-center space-x-1.5"
                      role="group" aria-label="Sample burst size">
@@ -244,6 +244,54 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
                         </svg>
                         <span>Large</span>
+                    </button>
+                </div>
+                <!-- Provider-shape chips: the same incident written in each provider
+                     format the engine adapts (issue #71), so pasting a real CloudWatch
+                     batch, CloudTrail delivery file, Cloud Logging entry list, nginx
+                     access line or Kubernetes container line stops being the only way
+                     to see one triaged. -->
+                <div id="provider-shape-chips" class="flex flex-wrap items-center gap-1.5 mt-1.5"
+                     role="group" aria-label="Sample provider shape">
+                    <button type="button" data-shape="cloudwatch" aria-pressed="false"
+                            onclick="loadProviderSample('cloudwatch')"
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
+                        <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        <span>CloudWatch</span>
+                    </button>
+                    <button type="button" data-shape="cloudtrail" aria-pressed="false"
+                            onclick="loadProviderSample('cloudtrail')"
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
+                        <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        <span>CloudTrail</span>
+                    </button>
+                    <button type="button" data-shape="gcp_logging" aria-pressed="false"
+                            onclick="loadProviderSample('gcp_logging')"
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
+                        <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        <span>GCP Logging</span>
+                    </button>
+                    <button type="button" data-shape="nginx" aria-pressed="false"
+                            onclick="loadProviderSample('nginx')"
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
+                        <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        <span>nginx</span>
+                    </button>
+                    <button type="button" data-shape="kubernetes" aria-pressed="false"
+                            onclick="loadProviderSample('kubernetes')"
+                            class="choice-chip inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase rounded-full border border-indigo-500/25 bg-indigo-500/15 text-indigo-700 transition-colors hover:bg-indigo-500/25 hover:text-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-500/30 dark:hover:text-indigo-200">
+                        <svg class="chip-check hidden w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        <span>Kubernetes</span>
                     </button>
                 </div>
             </div>
@@ -513,8 +561,41 @@
             document.querySelectorAll('#burst-size-chips .choice-chip').forEach((chip) => {
                 chip.setAttribute('aria-pressed', String(chip.dataset.size === size));
             });
+            document.querySelectorAll('#provider-shape-chips .choice-chip').forEach((chip) => {
+                chip.setAttribute('aria-pressed', 'false');
+            });
 
             fetch(`/api/v1/sample_logs?size=${encodeURIComponent(size)}`)
+                .then((response) => {
+                    if (!response.ok) {
+                        return response.json().then((body) => {
+                            console.warn('Sample request failed:', body.error);
+                            pane.value = '';
+                        });
+                    }
+                    return response.text().then((text) => {
+                        pane.value = text;
+                    });
+                });
+        }
+
+        function loadProviderSample(shape) {
+            // Provider-shape chips fill the same pane from the same endpoint with a
+            // `shape` instead of a `size`, so the streams stay in one place
+            // (src/provider_samples.py) and the picker behaves exactly like the size
+            // chips: the pane is cleared first, and the pressed chip is marked while
+            // the other group is released, so the screen always says which shape
+            // produced the text below.
+            const pane = document.getElementById('raw_logs');
+            pane.value = '';
+            document.querySelectorAll('#burst-size-chips .choice-chip').forEach((chip) => {
+                chip.setAttribute('aria-pressed', 'false');
+            });
+            document.querySelectorAll('#provider-shape-chips .choice-chip').forEach((chip) => {
+                chip.setAttribute('aria-pressed', String(chip.dataset.shape === shape));
+            });
+
+            fetch(`/api/v1/sample_logs?shape=${encodeURIComponent(shape)}`)
                 .then((response) => {
                     if (!response.ok) {
                         return response.json().then((body) => {
