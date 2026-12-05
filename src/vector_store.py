@@ -6,10 +6,19 @@ from src.config import settings
 
 
 class RunbookVectorStore:
-    def __init__(self):
+    def __init__(self, collection=None, embedding_fn=None, chroma_dir=None):
+        # A caller may hand in a ready collection (the offline tests inject an
+        # in-memory one) or an embedding function; both keep the real ChromaDB
+        # and SentenceTransformer path as the default, unchanged.
+        if collection is not None:
+            self.collection = collection
+            self.embedding_fn = embedding_fn
+            return
+
         # Resolve the index directory here rather than at import time, so a container
         # can redirect it to a mounted volume via CHROMA_DB_DIR.
-        chroma_dir = Path(os.getenv("CHROMA_DB_DIR") or settings.CHROMA_DB_DIR)
+        if chroma_dir is None:
+            chroma_dir = Path(os.getenv("CHROMA_DB_DIR") or settings.CHROMA_DB_DIR)
         # Create storage directory if it doesn't exist
         chroma_dir.mkdir(parents=True, exist_ok=True)
 
@@ -17,7 +26,9 @@ class RunbookVectorStore:
         self.client = chromadb.PersistentClient(path=str(chroma_dir))
 
         # Use default lightweight SentenceTransformer embeddings (runs locally on CPU)
-        self.embedding_fn = embedding_functions.DefaultEmbeddingFunction()
+        if embedding_fn is None:
+            embedding_fn = embedding_functions.DefaultEmbeddingFunction()
+        self.embedding_fn = embedding_fn
 
         # Get or create collection
         self.collection = self.client.get_or_create_collection(
