@@ -4,7 +4,7 @@ analysis, and alert payload formatting.
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.config import settings
 from src.context_budget import fit_lines
@@ -90,7 +90,10 @@ class IncidentTriageEngine:
         return "\n\n".join(blocks), len(matches), None
 
     def process_raw_logs(
-        self, raw_logs: str, max_context_lines: Optional[int] = None
+        self,
+        raw_logs: str,
+        max_context_lines: Optional[int] = None,
+        progress: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         """
         Full triage pipeline (ADR 0001 stages 1-4; stage 5 rendering is the API layer):
@@ -101,8 +104,16 @@ class IncidentTriageEngine:
         max_context_lines is passed per call so concurrent requests cannot mutate
         shared engine state. It is a ceiling on lines, not the number sent: the prompt
         gets however many of them fit the context the answering endpoint holds.
+
+        progress is an optional callback invoked with the stage name as the pipeline
+        crosses each boundary (issue #75), so a background job can report where it is.
+        It is never called for CLI or webhook runs, which have no progress surface.
         """
         ceiling = max_context_lines or self.max_context_lines
+
+        def note(stage: str) -> None:
+            if progress is not None:
+                progress(stage)
 
         # Stage 1: Filter and compress logs to isolate anomalies
         lines = [line for line in raw_logs.strip().splitlines() if line.strip()]
@@ -131,6 +142,8 @@ class IncidentTriageEngine:
             unmapped_fields = {}
             # Unparseable lines are counted instead of being dropped silently.
             unparseable = len(lines) - len(parsed_entries)
+
+        note("parsed")
 
         if unparseable:
             # The denominator is the number of input units the shape saw: native
@@ -168,6 +181,7 @@ class IncidentTriageEngine:
             else lines[:ceiling]
         )
         runbook_query = "\n".join(e["message"] for e in error_entries[:ceiling])
+        note("filtered")
 
         # Stage 2: Runbook retrieval, then structured analysis. Retrieval searches the
         # candidates the ceiling allowed; the window decides afterwards how many of them
@@ -176,6 +190,7 @@ class IncidentTriageEngine:
         runbook_context, runbooks_matched, runbook_warning = self._retrieve_runbooks(
             runbook_query
         )
+        note("runbooks")
 
         analyzer = self._get_analyzer()
         window = analyzer.context_window()
@@ -189,6 +204,7 @@ class IncidentTriageEngine:
         context_lines = candidate_lines[:budget_lines]
         compressed_context = "\n".join(context_lines)
 
+        note("analyzing")
         report: IncidentReport = analyzer.analyze_logs(
             compressed_context, runbook_context=runbook_context
         )
@@ -214,6 +230,7 @@ class IncidentTriageEngine:
         lines_summarized = 0
         lines_unread = 0
         chunk_summaries: List[str] = []
+        note("summarizing")
         for chunk in chunks:
             chunk_lines = [
                 f"{e['timestamp']} [{e['level']}] {e['status']} "

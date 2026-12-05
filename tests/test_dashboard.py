@@ -73,6 +73,30 @@ def test_dashboard_keeps_the_triage_controls():
     assert "Analyze" in html
 
 
+def test_dashboard_runs_triage_through_the_job_flow():
+    """The submit starts a background job (issue #75) and a stage bar tracks it, so
+    the page must carry the job endpoint, the progress panel and the polling loop —
+    and the form must no longer hold the socket open with a plain HTMX post."""
+    html = client.get("/").text
+    assert 'onsubmit="submitTriage(event)"' in html
+    assert 'hx-post="/api/v1/triage"' not in html
+    assert "/api/v1/triage/jobs" in html
+    assert 'id="triage-progress"' in html
+    assert 'id="triage-progress-stages"' in html
+    assert "pollTriageJob" in html
+    assert "renderStageChips" in html
+
+
+def test_dashboard_spinner_never_claims_an_llm():
+    """A mock run is not LLM work (issue #75): the spinner says "Triaging logs" and
+    the stage bar names the backend the job reports, so neither sentence overpromises
+    the analyzer that is actually answering."""
+    html = client.get("/").text
+    assert "Processing logs with LLM" not in html
+    assert "Triaging logs..." in html
+    assert "Analyzing with" in html
+
+
 def test_dashboard_wires_the_stored_report_notice():
     """The notice fills itself from /api/v1/reports/summary on load and again after a
     triage, so the page must carry the hook rather than a hardcoded count.

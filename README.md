@@ -31,8 +31,10 @@ The left column takes a pasted burst, one of the three sample-size chips, or one
 five provider-shape chips (CloudWatch, CloudTrail, GCP Logging, nginx, Kubernetes); the
 right column shows the stored-report notice, the report card, and a provenance footer naming
 the backend that answered, the lines it read, and how many error lines never reached it.
-The header carries the navigation (*Dashboard*, *Health*, *Docs*), the theme toggle and
-the version badge. The image above is drawn from a running server by
+While a triage runs, a stage bar between the columns walks received → parsed → filtered →
+runbooks → analyzing → summarizing and names the backend the job reports, so a mock run
+never reads as LLM work. The header carries the navigation (*Dashboard*, *Health*, *Docs*),
+the theme toggle and the version badge. The image above is drawn from a running server by
 `scripts/capture_dashboard.py`, not retouched, and is named after the release it shows.
 
 ## Quickstart
@@ -55,12 +57,14 @@ including activation on Windows and the optional providers, are under *Setup*.
 
 ## Architecture and pipeline
 
-A request body is `{"raw_logs": "...", "max_context_lines": 50}`. The dashboard posts it
-with HTMX's `json-enc` extension; API clients and webhook events reach the same pipeline.
-`max_context_lines` is a ceiling on lines, not the number sent: the prompt receives
-however many lines fit the context the answering endpoint holds, and the report footer
-names that size and how it was learned. A stream larger than `TRIAGE_MAX_LOG_BYTES` is
-refused with 413 rather than clipped, so a report is never drawn from a truncated stream.
+A request body is `{"raw_logs": "...", "max_context_lines": 50}`. The dashboard starts a
+background job and polls it, so the request never holds the socket open; API clients and
+webhook events reach the same pipeline, and `POST /api/v1/triage` still answers
+synchronously for anyone who wants the report in one response. `max_context_lines` is a
+ceiling on lines, not the number sent: the prompt receives however many lines fit the
+context the answering endpoint holds, and the report footer names that size and how it was
+learned. A stream larger than `TRIAGE_MAX_LOG_BYTES` is refused with 413 rather than
+clipped, so a report is never drawn from a truncated stream.
 
 ```text
 [ JSON Payload: raw_logs ]
@@ -136,6 +140,7 @@ src/api/webhooks.py # Webhook routes: verify the signature, then run the shared 
 src/webhooks.py     # GitHub and Linear adapters: payload -> log lines, delivery dedup
 src/main.py         # Dashboard app (router + src/web/index.html at /)
 src/engine.py       # Parse -> runbook retrieval -> analyze -> alert payload
+src/job_registry.py # In-memory triage jobs: stage history, backend, terminal status
 src/llm_client.py   # mock / ollama / openai modes; json_schema for Ollama, tools for OpenAI
 src/log_parser.py   # Log line regex, metrics, synthetic log generator
 src/provider_log_shapes.py # Provider shapes mapped onto the parsed-entry shape
@@ -155,7 +160,7 @@ docs/runbooks/*.md    # Remediation runbooks indexed for retrieval
 docs/adr/             # Architecture decision records (pipeline, database choice)
 docs/images/          # One screenshot per release
 docs/release-notes.md # What each release changed for someone using the service
-tests/                # pytest suite (parser, schema, llm client, engine, api, webhooks, cli, db)
+tests/                # pytest suite (parser, schema, llm client, engine, jobs, api, webhooks, cli, db)
 Dockerfile            # API + dashboard image (non-root, ONNX model pre-warmed)
 docker-compose.yml    # app + Postgres + optional Ollama profile + data volumes
 setup.cfg             # flake8 settings aligned with black's 88-char limit
@@ -166,6 +171,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | Endpoint | What it does |
 | --- | --- |
 | `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `chunks_reviewed`, `summary_passes_failed`, `lines_reviewed_total`, `lines_summarized`, `lines_unread`, `anomaly_provenance`, `degraded`, `duration_ms`, `storage`. |
+| `POST /api/v1/triage/jobs` | Same pipeline as a background job: answers `202` with a job id and poll/report URLs instead of holding the request open. `GET /api/v1/triage/jobs/{id}` reports the current stage, its history, the backend answering, and the result once done; `GET /api/v1/triage/jobs/{id}/report` serves the finished HTML fragment, or `409` while the job runs or failed. |
 | `GET /api/v1/health` | Version, mode, storage state and reason, and the `server` block naming the answering process. `/health` renders the same facts as glass. |
 | `GET /api/v1/ready` | Whether this deployment can serve work now: `ready` plus one check per dependency it can test. Storage disabled still answers `200` with the reason; a database configured but unreachable, or a backend that cannot answer for its mode, is `503`. In Ollama mode the check asks that host for its model list, bounded by a three-second timeout. |
 | `GET /api/v1/mode`, `POST /api/v1/mode?mode=…&model=…` | Which backend is active, and switching it for this process without editing `.env` or restarting. Switching to `openai` without a key is a `400` that leaves the previous backend in place. |
