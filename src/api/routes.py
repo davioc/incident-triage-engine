@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.cancellation import CancelToken, TriageCancelled
 from src.config import settings
 from src.context_budget import (
     SOURCE_ASSUMED_DEFAULT,
@@ -122,6 +123,7 @@ class TriageJobStatus(BaseModel):
     stage_history: List[TriageJobStage]
     error: Optional[Dict[str, Any]] = None
     result: Optional[Dict[str, Any]] = None
+    cancel_requested: bool = False
 
 
 class ReportSummary(BaseModel):
@@ -733,6 +735,7 @@ def run_pipeline(
     raw_logs: str,
     max_context_lines: Optional[int] = None,
     progress: Optional[Callable[[str], None]] = None,
+    cancel_token: Optional[CancelToken] = None,
 ) -> Dict[str, Any]:
     """
     Run the pipeline (ADR 0001 stages 1-4) and turn its failures into HTTP answers.
@@ -757,8 +760,15 @@ def run_pipeline(
     refuse_oversized_stream(raw_logs)
     try:
         results = engine.process_raw_logs(
-            raw_logs, max_context_lines=max_context_lines, progress=progress
+            raw_logs,
+            max_context_lines=max_context_lines,
+            progress=progress,
+            cancel_token=cancel_token,
         )
+    except TriageCancelled:
+        # A stopped run is not a server fault: the exception travels on to the job
+        # runner, which ends the record as cancelled rather than failed.
+        raise
     except ValidationError as exc:
         # The analyzer returned something that is not an IncidentReport. Surface it as a
         # provider failure instead of silently substituting a heuristic report.
@@ -861,6 +871,7 @@ def job_status_view(job: Dict[str, Any]) -> Dict[str, Any]:
         "stage_history": list(job["stage_history"]),
         "error": job["error"],
         "result": job["result"] if job["status"] == "done" else None,
+        "cancel_requested": job.get("cancel_requested", False),
     }
 
 
@@ -883,9 +894,15 @@ def run_triage_job(
 
     try:
         results = run_pipeline(
-            raw_logs, max_context_lines=max_context_lines, progress=note
+            raw_logs,
+            max_context_lines=max_context_lines,
+            progress=note,
+            cancel_token=registry.token_for(job_id),
         )
         record_results(results, raw_logs, "Triage job")
+    except TriageCancelled:
+        registry.mark_cancelled(job_id)
+        return
     except HTTPException as exc:
         registry.fail(job_id, detail=exc.detail, status_code=exc.status_code)
         return
@@ -972,6 +989,42 @@ async def get_triage_job(job_id: str) -> Dict[str, Any]:
     return job_status_view(job)
 
 
+@router.post(
+    "/api/v1/triage/jobs/{job_id}/cancel",
+    summary="Stop a running triage job",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        404: {"description": "No triage job with this id"},
+        409: {"description": "The job is not running, so there is nothing to stop"},
+    },
+)
+async def cancel_triage_job(job_id: str) -> Dict[str, Any]:
+    """
+    Ask a running job to stop (issue #75). The run ends itself at the next stage
+    boundary — or mid-call, if the analyzer's connection can be aborted — and the
+    job settles as "cancelled", never "failed": nothing erred, the operator chose
+    to stop. This endpoint answers as soon as the request is recorded; the stop
+    itself is asynchronous, so a status poll shows the run unwinding.
+    """
+    job = registry.get(job_id)
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"No triage job with id {job_id}. Jobs live in the memory of the "
+                "serving process; a restart forgets them."
+            ),
+        )
+    if not registry.cancel(job_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Job {job_id} is {job['status']}; only a running job can be stopped."
+            ),
+        )
+    return {"job_id": job_id, "status": job["status"], "cancel_requested": True}
+
+
 @router.get(
     "/api/v1/triage/jobs/{job_id}/report",
     summary="Fetch a finished job's report as an HTML fragment",
@@ -984,9 +1037,9 @@ async def get_triage_job(job_id: str) -> Dict[str, Any]:
 async def get_triage_job_report(job_id: str) -> Union[HTMLResponse, JSONResponse]:
     """
     Return the same fragment the synchronous endpoint would have rendered, for a
-    job that is done. A job that is still running or that failed answers 409 with
-    the reason rather than an empty or half report, so the dashboard can say what
-    happened instead of swapping in nothing.
+    job that is done. A job that is still running, was cancelled, or that failed
+    answers 409 with the reason rather than an empty or half report, so the
+    dashboard can say what happened instead of swapping in nothing.
     """
     job = registry.get(job_id)
     if job is None:
@@ -1001,6 +1054,14 @@ async def get_triage_job_report(job_id: str) -> Union[HTMLResponse, JSONResponse
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Job is still running; poll the status endpoint until it finishes.",
+        )
+    if job["status"] == "cancelled":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Job was stopped by the operator at stage '{job['stage']}'. "
+                "A cancelled run produces no report."
+            ),
         )
     if job["status"] == "failed":
         detail = (job["error"] or {}).get("detail", "The job failed without detail.")

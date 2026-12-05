@@ -87,6 +87,18 @@ def test_dashboard_runs_triage_through_the_job_flow():
     assert "renderStageChips" in html
 
 
+def test_dashboard_offers_a_stop_button_for_a_running_job():
+    """A run the operator does not want must be stoppable from the page (issue #75):
+    the stage bar carries a Stop button that cancels the job through the registry,
+    and a cancelled run ends with a notice rather than a report."""
+    html = client.get("/").text
+    assert 'id="triage-stop"' in html
+    assert "stopTriageRun" in html
+    assert "/cancel" in html
+    assert "showStoppedNotice" in html
+    assert "job.status === 'cancelled'" in html
+
+
 def test_dashboard_spinner_never_claims_an_llm():
     """A mock run is not LLM work (issue #75): the spinner says "Triaging logs" and
     the stage bar names the backend the job reports, so neither sentence overpromises

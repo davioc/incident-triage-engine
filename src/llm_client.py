@@ -113,6 +113,26 @@ class StructuredLogAnalyzer:
                 f"Unknown TRIAGE_MODE '{self.mode}'. Expected mock, ollama or openai."
             )
 
+    def abort_inflight(self) -> None:
+        """
+        Close the connection of a request in flight, which is what stops Ollama and
+        OpenAI generation, then rebuild the client so later calls still have one.
+        Mock mode has no client and nothing to abort.
+        """
+        client = getattr(self, "client", None)
+        if client is None:
+            return
+        try:
+            client.close()
+        except (
+            Exception
+        ):  # the connection may already be gone; the abort is best-effort
+            logger.warning("Closing the in-flight connection raised; ignoring.")
+        if self.mode == "ollama":
+            self.client = OpenAI(base_url=self.base_url, api_key="ollama")
+        elif self.mode == "openai":
+            self.client = OpenAI(api_key=self.api_key)
+
     def _system_prompt(self) -> str:
         """
         The instructions this analyzer sends with every request. A method rather than a
@@ -237,6 +257,10 @@ class StructuredLogAnalyzer:
                     {"role": "user", "content": user_prompt},
                 ],
                 temperature=0.1,  # Low temperature for deterministic analysis
+                # A call that runs past the limit raises the SDK's timeout error,
+                # which the failure policy below turns into a degraded heuristic
+                # report, so a looping model degrades instead of hanging the run.
+                timeout=settings.TRIAGE_INFERENCE_TIMEOUT,
                 **request_kwargs,
             )
         except TRANSPORT_ERRORS as exc:
