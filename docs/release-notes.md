@@ -4,6 +4,34 @@ One section per release, newest first. Each says what changed for someone using 
 service, grouped as Feature, Fix and Breaking change. Anything with no user-visible
 effect is left out rather than padded.
 
+## 1.9.0 — December 5, 2026
+
+- **Feature:** triage runs as a visible background job. The dashboard submits the payload and
+  then shows a stage bar that advances through parsing, filtering, runbook matching, analysis
+  and summarizing with an elapsed clock, so a long analysis reads as progress instead of a
+  hang. API clients get the same flow: `POST /api/v1/triage/jobs` answers with a job id at once
+  and `GET /api/v1/triage/jobs/{id}` reports the stage; the synchronous endpoint is unchanged.
+- **Feature:** a running triage can be stopped. A Stop button appears beside the stage bar
+  while a job runs; pressing it cancels the job, cuts the model call in flight and ends the run
+  with a "Triage stopped" notice and no report. Every model call also carries a 120-second
+  timeout (`TRIAGE_INFERENCE_TIMEOUT`), so a hung backend ends the job instead of holding it
+  open forever.
+- **Feature:** the parser understands provider-shaped log streams. Streams that wrap each event
+  in a provider's own envelope are mapped onto the same parsed-entry shape the engine already
+  reads, so a stream copied straight from a provider's interface triages without hand
+  reshaping, and the dashboard's sample chips include a provider-shaped burst.
+- **Fix:** the report accounts for every error line in the stream. Error lines the first pass
+  could not fit in context are clustered by failure signature and reviewed in bounded summary
+  passes; a stream larger than the budget reports how many lines went unread instead of
+  dropping them silently, and a failed summary pass reads as unread rather than folding into a
+  confident report.
+- **Fix:** the largest sample chip no longer draws a burst the API refuses: generated bursts
+  stay under the request byte ceiling, so every chip loads and analyzes.
+- **Fix:** the Health page's closing notes are no longer one block of paragraph; they sit in a
+  structured footer, one note per line.
+
+Screenshot: `docs/images/dashboard-ui-ver1.9.0.png`
+
 ## 1.8.0 — December 4, 2026
 
 - **Feature:** a report now says how much of the stream its analysis could read, and what
