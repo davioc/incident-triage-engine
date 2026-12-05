@@ -11,10 +11,10 @@ import os
 import socket
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
@@ -36,6 +36,7 @@ from src.db import (
     storage_state,
 )
 from src.engine import IncidentTriageEngine
+from src.job_registry import registry
 from src.llm_client import StructuredLogAnalyzer
 from src.provider_samples import PROVIDER_SHAPES, build_provider_sample
 from src.sample_logs import SIZES, sample_text
@@ -87,6 +88,40 @@ class TriageResponse(BaseModel):
     incident_report: IncidentReport
     notification_payload: Dict[str, Any]
     metadata: Dict[str, Any]
+
+
+class TriageJobAccepted(BaseModel):
+    """The answer to a job POST: where to poll, and who will answer."""
+
+    job_id: str
+    status: str
+    stage: str
+    backend: str
+    poll_url: str
+    report_url: str
+
+
+class TriageJobStage(BaseModel):
+    """One entry of a job's stage history: the stage reached and when."""
+
+    stage: str
+    at: float
+
+
+class TriageJobStatus(BaseModel):
+    """The state of one triage job, read by polling the poll_url."""
+
+    job_id: str
+    status: str
+    stage: str
+    backend: str
+    origin: str
+    created_at: float
+    finished_at: Optional[float] = None
+    elapsed_ms: int
+    stage_history: List[TriageJobStage]
+    error: Optional[Dict[str, Any]] = None
+    result: Optional[Dict[str, Any]] = None
 
 
 class ReportSummary(BaseModel):
@@ -673,8 +708,31 @@ async def sample_logs(
         )
 
 
+def refuse_oversized_stream(raw_logs: str) -> None:
+    """Refuse a stream over the byte limit before any analysis, or pass silently.
+
+    The limit is the same one webhooks enforce, so every origin is held to it and
+    none is quietly handed a report built on a clipped stream. Job creation calls
+    this before a job exists, so an oversized stream is refused at once rather
+    than as a failure a poller has to discover.
+    """
+    size = len(raw_logs.encode("utf-8"))
+    byte_limit = settings.TRIAGE_MAX_LOG_BYTES
+    if size > byte_limit:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=(
+                f"Log stream is {size:,} bytes, over the TRIAGE_MAX_LOG_BYTES limit of "
+                f"{byte_limit:,} bytes. Send a narrower window of lines; the pipeline does "
+                "not analyze a clipped stream."
+            ),
+        )
+
+
 def run_pipeline(
-    raw_logs: str, max_context_lines: Optional[int] = None
+    raw_logs: str,
+    max_context_lines: Optional[int] = None,
+    progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """
     Run the pipeline (ADR 0001 stages 1-4) and turn its failures into HTTP answers.
@@ -696,19 +754,11 @@ def run_pipeline(
     handler, and the two numbers together show where the wait actually sits.
     """
     started = time.perf_counter()
-    byte_limit = settings.TRIAGE_MAX_LOG_BYTES
-    size = len(raw_logs.encode("utf-8"))
-    if size > byte_limit:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=(
-                f"Log stream is {size:,} bytes, over the TRIAGE_MAX_LOG_BYTES limit of "
-                f"{byte_limit:,} bytes. Send a narrower window of lines; the pipeline does "
-                "not analyze a clipped stream."
-            ),
-        )
+    refuse_oversized_stream(raw_logs)
     try:
-        results = engine.process_raw_logs(raw_logs, max_context_lines=max_context_lines)
+        results = engine.process_raw_logs(
+            raw_logs, max_context_lines=max_context_lines, progress=progress
+        )
     except ValidationError as exc:
         # The analyzer returned something that is not an IncidentReport. Surface it as a
         # provider failure instead of silently substituting a heuristic report.
@@ -787,6 +837,178 @@ async def triage_logs(
         return HTMLResponse(content=render_triage_html(results))
 
     return JSONResponse(content=results)
+
+
+def job_status_view(job: Dict[str, Any]) -> Dict[str, Any]:
+    """The JSON a poller reads: job state shaped for the status response.
+
+    ``elapsed_ms`` is computed against the server clock at read time while the job
+    runs and against ``finished_at`` once it has, so the number a dashboard shows
+    means how long the run has taken, not how long the poller has waited.
+    """
+    now = time.time()
+    finished = job["finished_at"]
+    end = finished if finished is not None else now
+    return {
+        "job_id": job["id"],
+        "status": job["status"],
+        "stage": job["stage"],
+        "backend": job["backend"],
+        "origin": job["origin"],
+        "created_at": job["created_at"],
+        "finished_at": finished,
+        "elapsed_ms": int((end - job["created_at"]) * 1000),
+        "stage_history": list(job["stage_history"]),
+        "error": job["error"],
+        "result": job["result"] if job["status"] == "done" else None,
+    }
+
+
+def run_triage_job(
+    job_id: str, raw_logs: str, max_context_lines: Optional[int]
+) -> None:
+    """
+    Execute one triage job off the request path and report each stage as it is
+    crossed (issue #75).
+
+    Every outcome ends in a terminal status: a job never stays "running" after the
+    pipeline returns or raises, so a poller is never left waiting on a job that
+    quietly died. The synchronous endpoint keeps its own error policy; this runner
+    carries the same two answers (413 from the byte check, 502/500 from the
+    pipeline) into the job record instead of an HTTP response.
+    """
+
+    def note(stage: str) -> None:
+        registry.set_stage(job_id, stage)
+
+    try:
+        results = run_pipeline(
+            raw_logs, max_context_lines=max_context_lines, progress=note
+        )
+        record_results(results, raw_logs, "Triage job")
+    except HTTPException as exc:
+        registry.fail(job_id, detail=exc.detail, status_code=exc.status_code)
+        return
+    except Exception as exc:
+        logger.exception("Triage job failed outside the pipeline's error policy")
+        registry.fail(
+            job_id,
+            detail=f"An error occurred during log triage execution: {exc}",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+        return
+    registry.complete(job_id, results)
+
+
+@router.post(
+    "/api/v1/triage/jobs",
+    summary="Start a triage run as a background job",
+    response_model=TriageJobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        400: {"description": "raw_logs is empty or whitespace only"},
+        413: {"description": "Log stream is over the TRIAGE_MAX_LOG_BYTES limit"},
+    },
+)
+async def create_triage_job(
+    payload: TriageRequest,
+    background: BackgroundTasks,
+) -> TriageJobAccepted:
+    """
+    Accept a log stream, start the pipeline in the background, and answer with a
+    job id at once (issue #75). The synchronous POST /api/v1/triage stays for
+    callers that want the report in one exchange; this endpoint is the one the
+    dashboard uses, because a stage bar and a stop button need something to point
+    at while the model works.
+
+    The empty-payload and byte checks happen here, before the job exists, so a
+    rejected stream costs no job and a poller never waits on a run that was never
+    accepted. The backend named on the job is the one answering at creation time,
+    so the record stays honest if the mode is switched mid-run.
+    """
+    if not payload.raw_logs.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="raw_logs string cannot be empty or whitespace only.",
+        )
+    refuse_oversized_stream(payload.raw_logs)
+    backend = mode_label(current_mode_state())
+    job = registry.create(backend=backend, origin="jobs")
+    background.add_task(
+        run_triage_job, job["id"], payload.raw_logs, payload.max_context_lines
+    )
+    return TriageJobAccepted(
+        job_id=job["id"],
+        status="running",
+        stage="received",
+        backend=backend,
+        poll_url=f"/api/v1/triage/jobs/{job['id']}",
+        report_url=f"/api/v1/triage/jobs/{job['id']}/report",
+    )
+
+
+@router.get(
+    "/api/v1/triage/jobs/{job_id}",
+    summary="Read a triage job's stage and status",
+    response_model=TriageJobStatus,
+    responses={404: {"description": "No triage job with this id"}},
+)
+async def get_triage_job(job_id: str) -> Dict[str, Any]:
+    """
+    Report where a job is: the current stage, the whole stage history with
+    timestamps, the backend answering, and — once finished — the result or the
+    error. This is the endpoint a poller hits between the job POST and the report
+    fetch, so it never blocks on the pipeline.
+    """
+    job = registry.get(job_id)
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"No triage job with id {job_id}. Jobs live in the memory of the "
+                "serving process; a restart forgets them."
+            ),
+        )
+    return job_status_view(job)
+
+
+@router.get(
+    "/api/v1/triage/jobs/{job_id}/report",
+    summary="Fetch a finished job's report as an HTML fragment",
+    response_model=None,
+    responses={
+        404: {"description": "No triage job with this id"},
+        409: {"description": "The job has not produced a report yet"},
+    },
+)
+async def get_triage_job_report(job_id: str) -> Union[HTMLResponse, JSONResponse]:
+    """
+    Return the same fragment the synchronous endpoint would have rendered, for a
+    job that is done. A job that is still running or that failed answers 409 with
+    the reason rather than an empty or half report, so the dashboard can say what
+    happened instead of swapping in nothing.
+    """
+    job = registry.get(job_id)
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"No triage job with id {job_id}. Jobs live in the memory of the "
+                "serving process; a restart forgets them."
+            ),
+        )
+    if job["status"] == "running":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Job is still running; poll the status endpoint until it finishes.",
+        )
+    if job["status"] == "failed":
+        detail = (job["error"] or {}).get("detail", "The job failed without detail.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job failed: {detail}",
+        )
+    return HTMLResponse(content=render_triage_html(job["result"]))
 
 
 @router.get(

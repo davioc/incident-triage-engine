@@ -296,10 +296,12 @@
                 </div>
             </div>
 
-            <form hx-post="/api/v1/triage"
-                  hx-ext="json-enc"
-                  hx-target="#triage-results"
-                  hx-indicator="#loading-spinner"
+            <!-- The form posts through the job flow (issue #75) instead of HTMX: the
+                 submit starts a background job, the stage bar in the analysis column
+                 tracks it, and the report fragment arrives from the job's report
+                 endpoint. HTMX stays on the page for the Serving menu and the
+                 stored-report notice. -->
+            <form onsubmit="submitTriage(event)"
                   class="flex-1 flex flex-col space-y-4">
                 
                 <div class="flex-1 flex flex-col">
@@ -360,14 +362,29 @@
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-base bg-linear-to-b from-slate-900 to-slate-600 dark:from-white dark:to-white/70 bg-clip-text text-transparent font-heading font-bold tracking-tight">Triage Analysis &amp; Metrics</h2>
 
-                <!-- HTMX Loading Indicator -->
-                <div id="loading-spinner" class="htmx-indicator flex items-center space-x-2 text-indigo-600 dark:text-indigo-300 text-xs">
+                <!-- Loading indicator: shown by the job flow (issue #75) while a run is
+                     in flight. The stage bar below names the stage and the backend that
+                     is answering, so the spinner never claims work the registry is not
+                     reporting — and never claims an LLM when a mock is answering. -->
+                <div id="loading-spinner" class="hidden items-center space-x-2 text-indigo-600 dark:text-indigo-300 text-xs">
                     <svg class="animate-spin h-4 w-4 text-indigo-600 dark:text-indigo-300" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
-                    <span>Processing logs with LLM...</span>
+                    <span>Triaging logs...</span>
                 </div>
+            </div>
+
+            <!-- Triage progress (issue #75): hidden until a run starts, then filled by
+                 the job flow script at the foot of the page. Every poll replaces the
+                 stage chips with the stage the registry is reporting and the backend
+                 answering, so the bar can never drift ahead of the run. -->
+            <div id="triage-progress" class="hidden mb-4 px-3 py-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10">
+                <div class="flex items-center justify-between gap-2">
+                    <p id="triage-progress-backend" class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300"></p>
+                    <p id="triage-progress-elapsed" class="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap"></p>
+                </div>
+                <ol id="triage-progress-stages" class="mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-[10px] font-mono"></ol>
             </div>
 
             <!-- Stored-report notice: rendered by /api/v1/reports/summary so the chip and
@@ -411,7 +428,7 @@
                         pane, or press a size above to fill it with a sample burst.
                     </p>
                     <p class="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-2">
-                        POST /api/v1/triage &middot; severity, affected services, recommended actions
+                        POST /api/v1/triage/jobs &middot; severity, affected services, recommended actions
                     </p>
                 </div>
             </div>
@@ -489,33 +506,196 @@
             }
         });
 
-        // Route response errors by target: htmx:responseError bubbles, so a failed mode
-        // switch must not overwrite the report area. The Serving control is replaced on
-        // every swap, which drops inline handlers, so the listener lives on document.
+        // htmx:responseError bubbles, so a failed mode switch is routed here. Triage
+        // no longer posts through htmx (issue #75), so its errors arrive from the job
+        // flow's own fetch and never reach this listener.
         document.addEventListener('htmx:responseError', (event) => {
-            const target = event.detail && event.detail.target;
-            if (target && target.id === 'triage-results') {
-                showRequestError(event);
-                return;
-            }
             showModeError(event);
         });
 
-        // An analysis either stores a row or names why it did not, so the notice is
-        // refreshed once per triage rather than on a timer. htmx.ajax is the call that
-        // actually lands: the notice replaces itself with outerHTML, and htmx installs
-        // triggers on the element it swapped out, not on the one that came back, so a
-        // custom event on the notice after a swap has no listener.
-        document.addEventListener('htmx:afterRequest', (event) => {
-            const target = event.detail && event.detail.target;
-            if (target && target.id === 'triage-results') {
-                if (!document.getElementById('storage-status')) return;
-                window.htmx.ajax('GET', '/api/v1/reports/summary', {
-                    target: '#storage-status',
-                    swap: 'outerHTML',
-                });
+        // Triage job flow (issue #75). The submit starts a background job instead of
+        // holding the request open: the stage bar shows the stage the registry is
+        // reporting and the backend answering, polling stops the moment the job reaches
+        // a terminal status, and the report fragment arrives from the job's report
+        // endpoint. A failed poll is a blip, not a job status, so it retries rather
+        // than ending a run that may still be working.
+        const TRIAGE_STAGE_ORDER = ['received', 'parsed', 'filtered', 'runbooks', 'analyzing', 'summarizing', 'done'];
+        const TRIAGE_STAGE_LABELS = {
+            received: 'Received',
+            parsed: 'Parsed',
+            filtered: 'Filtered',
+            runbooks: 'Runbooks',
+            analyzing: 'Analyzing',
+            summarizing: 'Summarizing',
+            done: 'Done',
+        };
+        let triagePollTimer = null;
+
+        function submitTriage(event) {
+            event.preventDefault();
+            const pane = document.getElementById('raw_logs');
+            const logs = pane.value;
+            if (!logs.trim()) {
+                pane.reportValidity();
+                return;
             }
-        });
+            startTriageRun(logs);
+        }
+
+        function setSubmitDisabled(disabled) {
+            const button = document.querySelector('#action-row button[type="submit"]');
+            if (button) button.disabled = disabled;
+        }
+
+        function startTriageRun(logs) {
+            clearTriagePoll();
+            setSubmitDisabled(true);
+            showSpinner(true);
+            showProgress('Starting the triage job...');
+            fetch('/api/v1/triage/jobs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ raw_logs: logs }),
+            })
+                .then(async (response) => {
+                    const body = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        showRequestErrorText(body.detail || 'The triage request failed.', response.status);
+                        endTriageRun();
+                        return null;
+                    }
+                    return body;
+                })
+                .then((job) => {
+                    if (job) pollTriageJob(job.job_id);
+                })
+                .catch(() => {
+                    showRequestErrorText('Could not reach the triage endpoint.', 0);
+                    endTriageRun();
+                });
+        }
+
+        function pollTriageJob(jobId) {
+            const poll = () => {
+                fetch(`/api/v1/triage/jobs/${encodeURIComponent(jobId)}`)
+                    .then(async (response) => {
+                        if (!response.ok) throw new Error('status ' + response.status);
+                        return response.json();
+                    })
+                    .then((job) => {
+                        renderProgress(job);
+                        if (job.status === 'done') {
+                            finishTriageRun(jobId);
+                            return;
+                        }
+                        if (job.status === 'failed') {
+                            const detail = job.error && job.error.detail
+                                ? job.error.detail
+                                : 'The triage job failed.';
+                            showRequestErrorText(detail, (job.error && job.error.status_code) || 500);
+                            endTriageRun();
+                            return;
+                        }
+                        triagePollTimer = setTimeout(poll, 500);
+                    })
+                    .catch(() => {
+                        triagePollTimer = setTimeout(poll, 1500);
+                    });
+            };
+            poll();
+        }
+
+        function finishTriageRun(jobId) {
+            clearTriagePoll();
+            fetch(`/api/v1/triage/jobs/${encodeURIComponent(jobId)}/report`)
+                .then(async (response) => {
+                    if (!response.ok) {
+                        const body = await response.json().catch(() => ({}));
+                        showRequestErrorText(body.detail || 'The job report could not be fetched.', response.status);
+                        endTriageRun();
+                        return;
+                    }
+                    const html = await response.text();
+                    document.getElementById('triage-results').innerHTML = html;
+                    // The notice is refreshed here rather than by an htmx:afterRequest
+                    // listener: the report arrives by fetch, so no htmx request ends
+                    // with the report area being swapped. htmx.ajax is still the call
+                    // that lands, because the notice replaces itself with outerHTML.
+                    if (window.htmx && document.getElementById('storage-status')) {
+                        window.htmx.ajax('GET', '/api/v1/reports/summary', {
+                            target: '#storage-status',
+                            swap: 'outerHTML',
+                        });
+                    }
+                    endTriageRun();
+                })
+                .catch(() => {
+                    showRequestErrorText('Could not reach the job report endpoint.', 0);
+                    endTriageRun();
+                });
+        }
+
+        function endTriageRun() {
+            clearTriagePoll();
+            showSpinner(false);
+            hideProgress();
+            setSubmitDisabled(false);
+        }
+
+        function clearTriagePoll() {
+            if (triagePollTimer !== null) {
+                clearTimeout(triagePollTimer);
+                triagePollTimer = null;
+            }
+        }
+
+        function showSpinner(visible) {
+            const spinner = document.getElementById('loading-spinner');
+            if (!spinner) return;
+            spinner.classList.toggle('hidden', !visible);
+            spinner.classList.toggle('flex', visible);
+        }
+
+        function showProgress(backendText) {
+            const panel = document.getElementById('triage-progress');
+            if (panel) panel.classList.remove('hidden');
+            const backend = document.getElementById('triage-progress-backend');
+            if (backend) backend.textContent = backendText;
+            renderStageChips('received', ['received']);
+            const elapsed = document.getElementById('triage-progress-elapsed');
+            if (elapsed) elapsed.textContent = '';
+        }
+
+        function hideProgress() {
+            const panel = document.getElementById('triage-progress');
+            if (panel) panel.classList.add('hidden');
+        }
+
+        function renderProgress(job) {
+            const history = (job.stage_history || []).map((entry) => entry.stage);
+            renderStageChips(job.stage, history);
+            const backend = document.getElementById('triage-progress-backend');
+            if (backend) backend.textContent = `Analyzing with ${job.backend}`;
+            const elapsed = document.getElementById('triage-progress-elapsed');
+            if (elapsed) elapsed.textContent = `${(job.elapsed_ms / 1000).toFixed(1)}s`;
+        }
+
+        function renderStageChips(current, history) {
+            const list = document.getElementById('triage-progress-stages');
+            if (!list) return;
+            list.innerHTML = '';
+            TRIAGE_STAGE_ORDER.forEach((stage) => {
+                const item = document.createElement('li');
+                item.textContent = TRIAGE_STAGE_LABELS[stage] || stage;
+                const reached = history.includes(stage) || stage === current;
+                item.className = reached
+                    ? (stage === current
+                        ? 'px-1.5 py-0.5 rounded bg-indigo-600 text-white'
+                        : 'px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-700 dark:text-indigo-300')
+                    : 'px-1.5 py-0.5 rounded text-slate-400 dark:text-slate-500';
+                list.appendChild(item);
+            });
+        }
 
         function showModeError(event) {
             const menu = document.getElementById('mode-menu');
@@ -532,18 +712,11 @@
             menu.appendChild(note);
         }
 
-        function showRequestError(event) {
-            const xhr = event.detail.xhr;
-            let detail = xhr.responseText || 'The triage request failed.';
-            try {
-                const body = JSON.parse(xhr.responseText);
-                if (body.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
-            } catch (e) { /* keep raw text */ }
-
+        function showRequestErrorText(detail, statusCode) {
             document.getElementById('triage-results').innerHTML =
                 '<div class="p-4 rounded-lg border border-rose-300 bg-rose-50 text-sm text-rose-700'
                 + ' dark:border-rose-700/50 dark:bg-rose-900/30 dark:text-rose-200">'
-                + '<span class="font-heading font-semibold uppercase text-xs tracking-wider">Request failed (' + xhr.status + ')</span>'
+                + '<span class="font-heading font-semibold uppercase text-xs tracking-wider">Request failed (' + statusCode + ')</span>'
                 + '<p class="mt-2 font-mono text-xs break-all">' + detail + '</p></div>';
         }
 
