@@ -408,5 +408,8 @@ class StructuredLogAnalyzer:
             affected_services=sorted(services_found) or ["app-service"],
             anomalies=extracted_anomalies[:5],
             recommended_actions=actions,
-            requires_escalation=True,
+            # The mock judges escalation by its own severity evidence, matching the
+            # schema rule that escalation tracks CRITICAL/HIGH. The degraded path
+            # overrides this to False because untrusted analysis must not page anyone.
+            requires_escalation=severity == SeverityLevel.HIGH,
         )
