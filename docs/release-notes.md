@@ -4,6 +4,24 @@ One section per release, newest first. Each says what changed for someone using 
 service, grouped as Feature, Fix and Breaking change. Anything with no user-visible
 effect is left out rather than padded.
 
+## 1.10.0 — December 6, 2026
+
+- **Feature:** the service can answer "did the event arrive?" from the app itself.
+  `GET /api/v1/webhooks/deliveries` lists recent deliveries, newest first, each with its
+  outcome: ingested (with the incident it produced), duplicate, non-actionable, or refused
+  with the reason. Refusals — a bad signature, an oversize body, unreadable JSON — are
+  listed too, because those are the deliveries a sender wonders about. The view is bounded
+  and in-memory per process, so a restart clears it, and the response says so rather than
+  pretending otherwise.
+- **Feature:** the dashboard says when a sample loaded. A "Sample loaded" notice arrives
+  with the burst and retires on Clear, on typing or on a failed fetch, so a chip click that
+  failed quietly no longer reads as an empty pane.
+- **Fix:** log bursts with ISO-8601 timestamps no longer collapse the report's leftover
+  digest into one line per error line: stamps bucket to the minute, so a burst of one
+  failure clusters the way the space-separated shape already did.
+
+Screenshot: `docs/images/dashboard-ui-ver1.10.0.png`
+
 ## 1.9.0 — December 5, 2026
 
 - **Feature:** triage runs as a visible background job. The dashboard submits the payload and
