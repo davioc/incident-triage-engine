@@ -6,7 +6,9 @@ it cannot drift into a picture of an older release: the file is named from the
 version the health endpoint reports. Playwright records the page while the
 script drives a real triage (fill a sample burst, submit, watch the report
 arrive); ffmpeg then cuts the window around the report and reduces it to a
-looping GIF at README size. `ffmpeg` is installed via winget but is not on
+looping GIF at README size. The dark theme is seeded into localStorage before
+any page script runs, so the loop shows one theme throughout instead of the
+toggle flip mid-recording. `ffmpeg` is installed via winget but is not on
 `PATH`, so this script finds it under the WinGet package folder when `shutil`
 cannot. Playwright is a development dependency (requirements-dev.txt), not a
 runtime one, so this script never runs inside the container.
@@ -69,7 +71,8 @@ def parse_args() -> argparse.Namespace:
         "--theme",
         choices=("light", "dark"),
         default="dark",
-        help="theme to record (default: dark, the README hero's theme)",
+        help="theme to record (default: dark, seeded before load so the loop "
+        "never shows the toggle flip)",
     )
     parser.add_argument(
         "--width", type=int, default=1280, help="viewport width (default: 1280)"
@@ -98,12 +101,12 @@ def record(args: argparse.Namespace) -> tuple[Path, float]:
             record_video_size={"width": args.width, "height": args.height},
         )
         page = context.new_page()
+        if args.theme == "dark":
+            # Seed the stored theme before any page script runs, so the page
+            # parses dark and the loop never shows the toggle flip.
+            context.add_init_script("localStorage.setItem('triage-theme', 'dark');")
         started = time.perf_counter()
         page.goto(args.base_url, wait_until="networkidle")
-
-        if args.theme == "dark":
-            page.click("#theme-toggle")
-            page.wait_for_timeout(150)
 
         page.click(f'button[data-size="{args.size}"]')
         page.wait_for_function(
