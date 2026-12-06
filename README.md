@@ -27,18 +27,13 @@ needs no key and no model; the fuller setup, including the path without Docker, 
 
 ## Dashboard
 
-The left column takes a pasted burst, one of the three sample-size chips, or one of the
-five provider-shape chips (CloudWatch, CloudTrail, GCP Logging, nginx, Kubernetes); the
-right column shows the stored-report notice, the report card, and a provenance footer naming
-the backend that answered, the lines it read, and how many error lines never reached it.
-While a triage runs, a stage bar between the columns walks received → parsed → filtered →
-runbooks → analyzing → summarizing and names the backend the job reports, so a mock run
-never reads as LLM work. The bar carries a Stop button that cancels the running job
-through the registry; the run ends at the next stage boundary — or mid-call, if the
-analyzer's connection can be aborted — and a stopped run closes with a notice rather
-than a report. The header carries the navigation (*Dashboard*, *Health*, *Docs*),
-the theme toggle and the version badge. The image above is drawn from a running server by
-`scripts/capture_dashboard.py`, not retouched, and is named after the release it shows.
+The **left column** takes a pasted burst or a sample chip; the **right column** shows the
+report card, the stored-report notice, and a **provenance footer** naming the backend that
+answered, the lines it read, and how many error lines never reached it. A **stage bar**
+between the columns walks the pipeline and names the backend, so a mock run never reads as
+LLM work, and carries a **Stop** button that cancels the running job at the next stage
+boundary. The header carries navigation, the theme toggle and the version badge; the image
+above is drawn from a running server by `scripts/capture_dashboard.py`, not retouched.
 
 ## Quickstart
 
@@ -61,15 +56,12 @@ including activation on Windows and the optional providers, are under *Setup*.
 ## Architecture and pipeline
 
 A request body is `{"raw_logs": "...", "max_context_lines": 50}`. The dashboard starts a
-background job and polls it, so the request never holds the socket open; API clients and
-webhook events reach the same pipeline, and `POST /api/v1/triage` still answers
-synchronously for anyone who wants the report in one response. A job can be stopped while
-it runs — from the dashboard's Stop button or `POST /api/v1/triage/jobs/{id}/cancel` —
-and a stopped run ends as `cancelled`, never `failed`. `max_context_lines` is a
-ceiling on lines, not the number sent: the prompt receives however many lines fit the
-context the answering endpoint holds, and the report footer names that size and how it was
-learned. A stream larger than `TRIAGE_MAX_LOG_BYTES` is refused with 413 rather than
-clipped, so a report is never drawn from a truncated stream.
+background job and polls it while `POST /api/v1/triage` answers synchronously, and a job
+can be **stopped** mid-run — from the dashboard's Stop button or
+`POST /api/v1/triage/jobs/{id}/cancel` — ending as `cancelled`, never `failed`.
+`max_context_lines` is a ceiling, not a count: the prompt receives whatever fits the
+answering endpoint's context, and a stream over `TRIAGE_MAX_LOG_BYTES` is refused with a
+**413** rather than clipped, so a report is never drawn from a truncated stream.
 
 ```text
 [ JSON Payload: raw_logs ]
@@ -489,25 +481,25 @@ above it are refused with `413` before parsing) and `WEBHOOK_DELIVERY_MEMORY` (h
 delivery ids are remembered for redelivered events).
 
 Point a GitHub webhook at `POST /api/v1/webhooks/github` with the *issues* and *issue
-comment* events. Point a Linear webhook at `POST /api/v1/webhooks/linear` with the
-*Issues* and *Comments* resources ticked: Linear subscribes by resource, so ticking
-*Issues* delivers every action on it and the action is what decides what this service
-does. Signing is HMAC-SHA256 over the raw body: GitHub sends it in `x-hub-signature-256`
-prefixed with `sha256=`, Linear sends the bare hex digest in `linear-signature`. Linear
-names the resource in `Linear-Event` and the delivery id in `Linear-Delivery`, and posts
-a flat object where `type` is the resource, `action` is what happened and `data` is the
-entity. A new issue and a new comment are triaged; an issue update is triaged only when
-the priority, state, label or description changed, so correcting a title does not produce
-another report for the same issue. A signed event that is not worth triaging — a GitHub
-`ping`, an `issues` `closed` action, a Linear `IssueLabel` delivery, a deleted issue —
-answers `200` with a reason, because a sender retries a `4xx` and one ping would become a
-dozen requests. A delivery id already handled answers `200` with `duplicate: true` and no
-analyzer call.
+comment* events, and a Linear webhook at `POST /api/v1/webhooks/linear` with the *Issues*
+and *Comments* resources ticked. Signing is HMAC-SHA256 over the raw body: GitHub sends a
+`sha256=`-prefixed digest in `x-hub-signature-256`, Linear the bare hex digest in
+`linear-signature`. Every delivery passes the same gates, and each refusal names its
+reason:
 
-The response carries the incident report plus `normalized_logs`, the lines the event was
-turned into, and `synthesized`, which says whether the event had no lines of its own and
-one was guessed from its labels. `DESIGN.md` states the verification order, the
-deduplication and how an issue without log lines is turned into one.
+| Delivery | Response |
+| --- | --- |
+| Verified and worth triaging | `200` with the report |
+| Body over `WEBHOOK_MAX_BODY_BYTES` | `413`, before parsing |
+| Bad or missing signature | `403`, before parsing |
+| Unreadable JSON | `400` naming the problem |
+| Signed but not worth triaging (`ping`, `closed`, a label delivery) | `200` with a reason |
+| Delivery id already handled | `200` with `duplicate: true`, no analyzer call |
+
+An issue update is triaged only when the priority, state, label or description changed, so
+correcting a title does not re-report the same issue. The response carries the report plus
+`normalized_logs` and `synthesized`, which says whether the event's lines were its own or
+guessed from its labels; `DESIGN.md` states the verification order in full.
 
 <details>
 <summary>Sign one event yourself, to try an endpoint without a sender</summary>
