@@ -24,12 +24,14 @@ from pydantic import BaseModel
 
 from src.api.routes import record_results, run_pipeline
 from src.webhooks import (
+    GITHUB_DELIVERY_HEADER,
     GITHUB_EVENT_HEADER,
     GITHUB_SIGNATURE_PREFIX,
     IgnoredEvent,
     LINEAR_DELIVERY_HEADER,
     LINEAR_EVENT_HEADER,
     delivery_ledger,
+    delivery_log,
     ingestion_state,
     max_body_bytes,
     normalize_github_event,
@@ -93,12 +95,48 @@ async def webhook_sources() -> Dict[str, Any]:
             "non_actionable_event": "200 with a reason, so the sender stops retrying",
             "redelivery": "200 with duplicate=true and no analyzer call",
             "delivery_memory": delivery_ledger.max_entries,
+            "recent_deliveries": "GET /api/v1/webhooks/deliveries",
         },
     }
 
 
-def _refuse(source: str, code: int, detail: str) -> HTTPException:
-    """One place where a refused event is shaped, so both sources answer alike."""
+@router.get(
+    "/api/v1/webhooks/deliveries",
+    summary="What recent deliveries did, and what the service made of each",
+    responses={
+        200: {"description": "Recent deliveries, newest first, with their outcome"}
+    },
+)
+async def recent_deliveries() -> Dict[str, Any]:
+    """
+    The operational view: one entry per delivery attempt, refused and duplicate
+    deliveries included, because those are the ones an operator asks about.
+
+    In-memory per process and bounded like the ledger, so a restart clears it;
+    the note says so rather than pretending the view outlives the process.
+    """
+    return {
+        "note": "in-memory per process; a restart clears this view by design",
+        "max_entries": delivery_log.max_entries,
+        "entries": delivery_log.recent(),
+    }
+
+
+def _refuse(
+    source: str,
+    code: int,
+    detail: str,
+    delivery_id: str = "",
+    event_type: str = "",
+) -> HTTPException:
+    """One place where a refused event is shaped, so both sources answer alike.
+
+    The refusal is also recorded, so a delivery that never reached the pipeline
+    is still visible in the recent-deliveries view.
+    """
+    delivery_log.record(
+        source, delivery_id, "refused", code, detail, event_type=event_type
+    )
     logger.warning("Rejected %s webhook: %s", source, detail)
     return HTTPException(status_code=code, detail=detail)
 
@@ -107,6 +145,11 @@ async def ingest_event(
     request: Request, source: str
 ) -> Union[JSONResponse, HTTPException]:
     """Verify, normalize and run one event from either source."""
+    # The delivery id travels in a header on both sources, so it is known even
+    # for the refusals that happen before the body is parsed.
+    delivery_header = request.headers.get(
+        GITHUB_DELIVERY_HEADER if source == "github" else LINEAR_DELIVERY_HEADER
+    )
     secret = secret_for(source)
     if not secret:
         raise _refuse(
@@ -117,6 +160,7 @@ async def ingest_event(
                 f"{source.upper()}_WEBHOOK_SECRET is unset, so no event from this "
                 f"source can be verified."
             ),
+            delivery_id=delivery_header or "",
         )
 
     body = await request.body()
@@ -128,6 +172,7 @@ async def ingest_event(
                 f"Request body is {len(body)} bytes, above the "
                 f"{max_body_bytes()} byte ceiling for webhook events."
             ),
+            delivery_id=delivery_header or "",
         )
 
     verified, reason = verify_signature(
@@ -137,12 +182,22 @@ async def ingest_event(
         prefix=SIGNATURE_PREFIXES[source],
     )
     if not verified:
-        raise _refuse(source, status.HTTP_403_FORBIDDEN, reason or "signature failed")
+        raise _refuse(
+            source,
+            status.HTTP_403_FORBIDDEN,
+            reason or "signature failed",
+            delivery_id=delivery_header or "",
+        )
 
     try:
         payload = parse_body(body)
     except WebhookRejected as exc:
-        raise _refuse(source, status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise _refuse(
+            source,
+            status.HTTP_400_BAD_REQUEST,
+            str(exc),
+            delivery_id=delivery_header or "",
+        ) from exc
 
     event_type = request.headers.get(GITHUB_EVENT_HEADER) or ""
     if source == "github":
@@ -154,10 +209,9 @@ async def ingest_event(
                     "No x-github-event header on the request. GitHub names the "
                     "event type there; without it there is nothing to act on."
                 ),
+                delivery_id=delivery_header or "",
             )
-        outcome = normalize_github_event(
-            event_type, payload, request.headers.get("x-github-delivery")
-        )
+        outcome = normalize_github_event(event_type, payload, delivery_header)
     else:
         # Linear names the resource in a header as well as in the payload, and
         # puts the delivery id there rather than in the body, so both headers are
@@ -173,6 +227,14 @@ async def ingest_event(
     if isinstance(outcome, IgnoredEvent):
         logger.info(
             "Ignored %s event '%s': %s", source, outcome.event_type, outcome.reason
+        )
+        delivery_log.record(
+            source,
+            delivery_id,
+            "non_actionable",
+            status.HTTP_200_OK,
+            outcome.reason,
+            event_type=outcome.event_type,
         )
         return JSONResponse(
             content={
@@ -193,6 +255,14 @@ async def ingest_event(
             outcome.event_type,
             delivery_id,
         )
+        delivery_log.record(
+            source,
+            delivery_id,
+            "duplicate",
+            status.HTTP_200_OK,
+            "this delivery id was already triaged",
+            event_type=outcome.event_type,
+        )
         return JSONResponse(
             content={
                 "source": source,
@@ -206,8 +276,24 @@ async def ingest_event(
             }
         )
 
-    results = run_pipeline(outcome.raw_logs)
-    metadata = record_results(results, outcome.raw_logs, f"Webhook[{source}]")
+    try:
+        results = run_pipeline(outcome.raw_logs)
+        metadata = record_results(results, outcome.raw_logs, f"Webhook[{source}]")
+    except Exception as exc:
+        # A delivery that fails past verification is still a delivery that
+        # arrived; the view records the failure instead of forgetting it.
+        code = exc.status_code if isinstance(exc, HTTPException) else 500
+        detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        delivery_log.record(
+            source,
+            delivery_id,
+            "refused",
+            code,
+            str(detail),
+            event_type=outcome.event_type,
+        )
+        raise
+
     metadata["webhook"] = {
         "source": source,
         "event_type": outcome.event_type,
@@ -217,6 +303,15 @@ async def ingest_event(
         "synthesized_from_event": outcome.synthesized,
         "normalized_line_count": len(outcome.log_lines),
     }
+    delivery_log.record(
+        source,
+        delivery_id,
+        "ingested",
+        status.HTTP_200_OK,
+        "",
+        incident_id=results["incident_report"].get("incident_id"),
+        event_type=outcome.event_type,
+    )
 
     logger.info(
         "Triaged %s event '%s' (%s): %d normalized lines, %s",
