@@ -155,6 +155,18 @@ def test_dashboard_marks_the_pressed_chip_and_clears_the_pane():
     assert "pane.value = ''" in loader
 
 
+def test_dashboard_picker_pairs_a_size_with_a_shape():
+    """The size row is a pre-selector: pressing a shape refills the pane at the pressed
+    size, so one request has to carry both picks and the shape only travels when it is
+    not the generic burst."""
+    html = client.get("/").text
+    loader = html.split("function loadSampleLogs")[1]
+    assert "fillSamplePane()" in loader
+    fetch = html.split("function fillSamplePane")[1]
+    assert "size: sampleSize" in fetch
+    assert "params.set('shape', sampleShape)" in fetch
+
+
 def test_dashboard_sample_burst_parses():
     """What the chips load must survive the parser. parse_log_line anchors at the start
     of the line and process_raw_logs strips only the whole string, so indented lines
@@ -168,10 +180,12 @@ def test_dashboard_sample_burst_parses():
 
 
 def test_chips_are_the_primary_action_in_a_lighter_weight():
-    """The chips took the slate tint of a secondary control while every other control on
-    that pane is indigo. They keep their size and their `aria-pressed` state, and take the
-    indigo family: a tint of the primary fill when unpressed, the primary fill itself when
-    pressed, which white text carries in either theme."""
+    """The shape chips took the slate tint of a secondary control while every other control
+    on that pane is indigo. They keep their size and their `aria-pressed` state, and take
+    the indigo family: a tint of the primary fill when unpressed, the primary fill itself
+    when pressed, which white text carries in either theme. The size row is no longer a
+    chip at all — it is a segmented track in the same indigo family — so the pane keeps
+    one control color across two structurally different controls."""
     html = client.get("/").text
     assert "border border-indigo-500/25 bg-indigo-500/15 text-indigo-700" in html
     assert "dark:text-indigo-300 dark:hover:bg-indigo-500/30" in html
@@ -179,9 +193,26 @@ def test_chips_are_the_primary_action_in_a_lighter_weight():
     assert "background-color: rgb(79 70 229)" in html
     # The slate chip spelling is gone, not merely unused. The chip's classes sit on
     # their own line inside the tag, so read the attribute rather than the line.
-    chip_class = re.search(r'data-size="small"[^>]*class="([^"]+)"', html).group(1)
+    chip_class = re.search(r'data-shape="cloudwatch"[^>]*class="([^"]+)"', html).group(
+        1
+    )
     assert "border-indigo-500/25" in chip_class
     assert "bg-slate-900/5" not in chip_class
+
+
+def test_sizes_are_a_segmented_control_with_medium_preselected():
+    """Small, Medium and Large stopped reading as peer chips beside the shape chips: they
+    are one pill track with a sliding indicator, which says "one mode at a time" the way
+    three chips never did. Medium is pressed from the first paint so the shape chips below
+    are usable without an extra click, and the indicator's box is set from the pressed
+    button's own geometry rather than a hand-tuned left."""
+    html = client.get("/").text
+    assert 'data-size="medium" aria-pressed="true"' in html
+    assert 'data-size="small" aria-pressed="false"' in html
+    assert 'data-size="large" aria-pressed="false"' in html
+    assert 'class="segment-indicator"' in html
+    assert "segment-button" in html
+    assert "moveSizeIndicator" in html
 
 
 def test_one_glass_material_covers_every_surface():

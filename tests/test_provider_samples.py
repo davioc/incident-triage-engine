@@ -46,6 +46,31 @@ def test_every_shape_stream_fits_the_byte_ceiling(shape: str):
 
 
 @pytest.mark.parametrize("shape", PROVIDER_SHAPES)
+@pytest.mark.parametrize("size", ("small", "medium", "large"))
+def test_sized_shape_streams_fit_the_byte_ceiling(shape: str, size: str):
+    """The size pre-selector pairs with every shape, so a large CloudTrail or
+    Kubernetes stream has to stay under the same ceiling the natural draws do."""
+    ceiling = settings.TRIAGE_MAX_LOG_BYTES
+    draws = [len(build_provider_sample(shape, size=size).encode()) for _ in range(10)]
+    assert max(draws) <= ceiling, f"{shape} {size} drew {max(draws)} over {ceiling}"
+
+
+def test_size_scales_the_record_count_of_a_shape():
+    """The pre-selector has to be visible in the stream: the same shape at three
+    sizes draws more or less traffic around the same failure arc."""
+    small = build_provider_sample("nginx", seed=1, size="small")
+    medium = build_provider_sample("nginx", seed=1, size="medium")
+    large = build_provider_sample("nginx", seed=1, size="large")
+    assert len(small.splitlines()) < len(medium.splitlines()) < len(large.splitlines())
+
+
+def test_unknown_size_is_refused():
+    with pytest.raises(ValueError) as raised:
+        build_provider_sample("nginx", size="huge")
+    assert "unknown sample size" in str(raised.value)
+
+
+@pytest.mark.parametrize("shape", PROVIDER_SHAPES)
 def test_every_shape_stream_carries_a_failure(shape: str):
     """The sample must show the analyzer something to flag, whatever the draw.
 
@@ -148,19 +173,45 @@ def test_size_requests_still_carry_no_shape_argument():
     assert refused.json()["sizes"] == ["large", "medium", "small"]
 
 
+def test_size_and_shape_travel_together():
+    """The dashboard sends one request naming both picks, so the endpoint has to
+    honor the size inside a shape stream instead of ignoring it."""
+    small = client.get("/api/v1/sample_logs?size=small&shape=nginx")
+    large = client.get("/api/v1/sample_logs?size=large&shape=nginx")
+    assert small.status_code == 200
+    assert large.status_code == 200
+    assert len(small.text.splitlines()) < len(large.text.splitlines())
+
+
+def test_shape_with_an_unknown_size_is_refused():
+    refused = client.get("/api/v1/sample_logs?size=random&shape=nginx")
+    assert refused.status_code == 400
+    body = refused.json()
+    assert "unknown sample size" in body["error"]
+    assert body["sizes"] == ["large", "medium", "small"]
+
+
 # --- Dashboard ---------------------------------------------------------------
 
 
 def test_dashboard_offers_a_chip_per_shape():
     html = client.get("/").text
     chips = re.findall(r'data-shape="([a-z_]+)"', html)
-    assert sorted(chips) == sorted(PROVIDER_SHAPES)
+    assert sorted(chips) == sorted([*PROVIDER_SHAPES, "generic"])
     assert "function loadProviderSample" in html
-    assert "/api/v1/sample_logs?shape=" in html
+    assert "/api/v1/sample_logs" in html
+
+
+def test_the_picker_starts_with_generic_pressed():
+    """Size is a pre-selector before the shape pick, so the page opens with a shape
+    already selected — Generic, the native burst — and pressing a size refills the
+    pane at that shape instead of replacing the shape with a default."""
+    html = client.get("/").text
+    assert 'data-shape="generic" aria-pressed="true"' in html
 
 
 def test_the_caption_names_shapes_before_the_chips():
     html = client.get("/").text
-    caption = "pick a size or a provider shape"
+    caption = "Medium is pre-selected"
     assert caption in html
     assert html.index(caption) < html.index('data-shape="cloudwatch"')

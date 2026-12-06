@@ -176,7 +176,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | `GET /api/v1/reports?limit=50&severity=HIGH`, `GET /api/v1/reports/{id}`, `DELETE /api/v1/reports/{id}` | Stored reports, newest first; the detail response carries provenance (mode, model, degraded reason, raw log, unparseable count). |
 | `GET /api/v1/reports/summary?limit=20` | Counts, the degraded count and up to `limit` newest rows (default 20, 1–20), plus whether storage is enabled. A dashboard request gets the HTML notice instead of JSON; the notice shows about ten rows and scrolls the rest. |
 | `GET /api/v1/sample_logs?size=small\|medium\|large` | Plain text the dashboard's size chips load into the input pane, drawn fresh per request. |
-| `GET /api/v1/sample_logs?shape=cloudwatch\|cloudtrail\|gcp_logging\|nginx\|kubernetes` | The same incident written in one provider shape, for the shape chips; an unknown shape answers 400 naming the accepted shapes. |
+| `GET /api/v1/sample_logs?shape=cloudwatch\|cloudtrail\|gcp_logging\|nginx\|kubernetes[&size=…]` | The same incident written in one provider shape, for the shape chips; a `size` beside it scales the record count, and an unknown shape or size answers 400 naming what is accepted. |
 | `GET /api/v1/webhooks` | The events each source accepts, the headers it signs, and whether a secret is configured. |
 | `POST /api/v1/webhooks/github`, `POST /api/v1/webhooks/linear` | Signed events, verified before parsing. See *Webhook events*. |
 | `/docs`, `/swagger` | The live schema in the dashboard's glass, and Swagger UI on its own page. |
