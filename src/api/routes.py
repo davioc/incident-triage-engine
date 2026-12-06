@@ -28,6 +28,7 @@ from src.context_budget import (
     SOURCE_OVERRIDE,
 )
 from src.db import (
+    clear_reports,
     delete_report,
     get_report,
     list_reports,
@@ -1253,6 +1254,35 @@ async def delete_stored_report(report_id: str) -> Dict[str, Any]:
     return {"deleted": report_id, "storage": storage_state()}
 
 
+@router.delete(
+    "/api/v1/reports",
+    summary="Delete every stored triage report",
+    response_model=None,
+    responses={
+        503: {"description": "Report storage is not configured or unreachable"},
+    },
+)
+async def clear_stored_reports() -> Dict[str, Any]:
+    """The quick-clear behind the dashboard's "Clear stored" button.
+
+    Bulk and destructive, so the two-click confirmation lives in the page; the
+    endpoint itself stays direct, because a script or a curl session is the
+    caller that knows whether it meant it. Storage disabled answers 503 like
+    every other reports endpoint, so "nothing configured" never reads as "cleared".
+    """
+    storage = require_storage()
+    try:
+        deleted = clear_reports()
+    except SQLAlchemyError as exc:
+        logger.warning("Report clear failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Report storage is unreachable: {exc}",
+        ) from exc
+
+    return {"deleted": deleted, "storage": storage}
+
+
 def _esc(value: Any) -> str:
     """Escape report strings before they are interpolated into HTML."""
     return html.escape(str(value), quote=True)
@@ -1702,11 +1732,21 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         f'border-b {GLASS_RULE_CLASSES}">'
         f'<span class="text-xs uppercase tracking-wider {TEXT_EYEBROW_CLASSES}">'
         "Stored reports</span>"
-        f'<span class="text-xs {TEXT_BODY_CLASSES}">{int(payload["total"])} stored '
+        f'<span class="flex items-center gap-2 text-xs {TEXT_BODY_CLASSES}">'
+        f'<span>{int(payload["total"])} stored '
         f"&middot; {degraded_note} &middot; "
         f'<a class="{LINK_CLASSES} underline decoration-slate-400'
         ' dark:decoration-slate-600" target="_blank" '
-        'href="/api/v1/reports">all</a></span></div>'
+        'href="/api/v1/reports">all</a></span>'
+        # The quick-clear. Restyled to rose on hover so a destructive action is not
+        # mistaken for a sort or a filter; the two-click confirm in index.html is the
+        # real guard, this is only the invitation.
+        '<button type="button" id="clear-stored" '
+        'class="rounded border border-slate-300 px-2 py-0.5 text-xs '
+        f"{INSET_META_CLASSES} transition-colors hover:border-rose-400 "
+        "hover:text-rose-500 dark:border-slate-600 "
+        'dark:hover:border-rose-500 dark:hover:text-rose-300">Clear stored</button>'
+        "</span></div>"
         f'<div class="{STORAGE_LIST_CLASSES}">{body}</div></div>'
     )
 

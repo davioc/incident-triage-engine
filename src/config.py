@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     # long-lived server does not grow without limit; the oldest entry is dropped first.
     WEBHOOK_DELIVERY_MEMORY: int = 200
 
+    # How many stored reports the database keeps, newest first. Each store prunes
+    # everything older, so a process that runs for weeks bounds itself; the cap is
+    # generous because the postmortem promise in the README is about recency, and
+    # an operator who wants an empty store presses Clear stored instead.
+    STORED_REPORT_LIMIT: int = 200
+
     # The pipeline's ceiling on log lines per request. It is a ceiling, not a budget:
     # how many lines actually reach the prompt is worked out from the context the
     # answering endpoint has (see src/context_budget.py) and never exceeds this.

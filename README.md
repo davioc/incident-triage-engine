@@ -106,7 +106,10 @@ validation is rejected with HTTP 502 rather than silently replaced.
 **Report storage** is opt-in. With `DATABASE_URL` unset the report endpoints answer 503
 with the reason, deliberately different from the 404 an unknown id gets; with one set,
 every triage writes a row and the response says whether it landed
-(`metadata.storage.stored`). An unreachable database never changes the analysis.
+(`metadata.storage.stored`). An unreachable database never changes the analysis. The
+store is bounded: each save deletes the oldest rows past `STORED_REPORT_LIMIT`
+(default 200), and the dashboard's stored-reports notice carries a two-click quick
+clear (`DELETE /api/v1/reports`) for an operator who wants the store empty now.
 
 ### Accepted log shapes
 
@@ -180,6 +183,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | `GET /api/v1/ready` | Whether this deployment can serve work now: `ready` plus one check per dependency it can test. Storage disabled still answers `200` with the reason; a database configured but unreachable, or a backend that cannot answer for its mode, is `503`. In Ollama mode the check asks that host for its model list, bounded by a three-second timeout. |
 | `GET /api/v1/mode`, `POST /api/v1/mode?mode=…&model=…` | Which backend is active, and switching it for this process without editing `.env` or restarting. Switching to `openai` without a key is a `400` that leaves the previous backend in place. |
 | `GET /api/v1/reports?limit=50&severity=HIGH`, `GET /api/v1/reports/{id}`, `DELETE /api/v1/reports/{id}` | Stored reports, newest first; the detail response carries provenance (mode, model, degraded reason, raw log, unparseable count). |
+| `DELETE /api/v1/reports` | The quick-clear behind the dashboard's "Clear stored" button: deletes every stored row and answers how many went. |
 | `GET /api/v1/reports/summary?limit=20` | Counts, the degraded count and up to `limit` newest rows (default 20, 1–20), plus whether storage is enabled. A dashboard request gets the HTML notice instead of JSON; the notice shows about ten rows and scrolls the rest. |
 | `GET /api/v1/sample_logs?size=small\|medium\|large` | Plain text the dashboard's size chips load into the input pane, drawn fresh per request. |
 | `GET /api/v1/sample_logs?shape=cloudwatch\|cloudtrail\|gcp_logging\|nginx\|kubernetes[&size=…]` | The same incident written in one provider shape, for the shape chips; a `size` beside it scales the record count, and an unknown shape or size answers 400 naming what is accepted. |
@@ -307,6 +311,11 @@ Every triage writes a row, and the response says whether it landed: `metadata.st
 `{"enabled": true, "stored": true, "report_id": "..."}`. A database that cannot be reached
 never changes the analysis — the report still comes back with `metadata.storage.stored`
 `false` beside the error.
+The store bounds itself: every save deletes the oldest rows past `STORED_REPORT_LIMIT`
+(default 200), newest first kept, so a process that runs for weeks does not grow the
+table forever. The other half of the story is the operator's: the dashboard's stored-reports
+notice carries a "Clear stored" button, armed by a first click and confirmed by the
+second, that empties the store through `DELETE /api/v1/reports`.
 For a quick local look without Postgres, point it at a file:
 `$env:DATABASE_URL = "sqlite:///./reports.db"`. The suite uses in-memory SQLite, so it
 needs no database service — see `docs/adr/0002-database-selection.md`.

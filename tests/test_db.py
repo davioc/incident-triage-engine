@@ -6,6 +6,7 @@ service, so the suite stays offline.
 """
 
 import os
+from typing import Any, Dict
 
 import pytest
 from sqlalchemy import inspect
@@ -14,7 +15,14 @@ from alembic import command
 from alembic.config import Config
 from src.config import settings
 from src.db import Base, TriageReportRow, get_engine, reset_engine, session_scope
-from src.db.repository import delete_report, get_report, list_reports, save_report
+from src.db.repository import (
+    clear_reports,
+    delete_report,
+    get_report,
+    list_reports,
+    prune_reports,
+    save_report,
+)
 
 MEMORY_URL = "sqlite:///:memory:"
 
@@ -122,20 +130,56 @@ def test_listing_filters_by_severity(memory_db):
 
 def test_delete_removes_only_the_named_report(memory_db):
     report_id = save_report(TRIAGE_RESULT)
-    other = save_report(
-        {
-            **TRIAGE_RESULT,
-            "incident_report": {
-                **TRIAGE_RESULT["incident_report"],
-                "incident_id": "INC-keep",
-            },
-        }
-    )
+    other = save_report(_variant("INC-keep"))
 
     assert delete_report(report_id) is True
     assert delete_report(report_id) is False
     assert get_report(report_id) is None
     assert get_report(other) is not None
+
+
+def _variant(incident_id: str) -> Dict[str, Any]:
+    """The same triage result under a different incident id."""
+    return {
+        **TRIAGE_RESULT,
+        "incident_report": {
+            **TRIAGE_RESULT["incident_report"],
+            "incident_id": incident_id,
+        },
+    }
+
+
+def test_save_prunes_oldest_rows_beyond_the_cap(memory_db, monkeypatch):
+    monkeypatch.setattr(settings, "STORED_REPORT_LIMIT", 2)
+    first = save_report(TRIAGE_RESULT)
+    second = save_report(_variant("INC-second"))
+    third = save_report(_variant("INC-third"))
+
+    # The cap holds at store time: the oldest row is gone before the next request
+    # lands, so a long-lived process never accumulates past the limit.
+    assert get_report(first) is None
+    assert get_report(second) is not None
+    assert get_report(third) is not None
+    assert len(list_reports()) == 2
+
+
+def test_prune_reports_keeps_the_newest_rows(memory_db):
+    save_report(_variant("INC-old"))
+    save_report(_variant("INC-mid"))
+    save_report(_variant("INC-new"))
+
+    assert prune_reports(keep=2) == 1
+    assert {row["incident_id"] for row in list_reports()} == {"INC-mid", "INC-new"}
+    assert prune_reports(keep=2) == 0
+
+
+def test_clear_reports_removes_everything(memory_db):
+    save_report(TRIAGE_RESULT)
+    save_report(_variant("INC-other"))
+
+    assert clear_reports() == 2
+    assert list_reports() == []
+    assert clear_reports() == 0
 
 
 def test_session_scope_rolls_back_on_error(memory_db):
