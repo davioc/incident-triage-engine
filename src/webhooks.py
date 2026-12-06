@@ -618,7 +618,64 @@ class DeliveryLedger:
         return len(self._seen)
 
 
+class DeliveryLog:
+    """
+    Recent deliveries with their outcome, bounded and in-memory.
+
+    The ledger remembers delivery keys for dedup; this remembers what each
+    delivery did, so "did the Linear issue sync, and what did the service do
+    with it?" is answered by the app instead of by digging through server
+    logs. Refused and duplicate deliveries are recorded too - events that
+    produced no report are exactly the ones an operator asks about. This is
+    operational visibility, not storage: a restart forgets, and the view says
+    so rather than pretending otherwise.
+    """
+
+    def __init__(self, max_entries: int = 200):
+        self.max_entries = max_entries
+        self._entries: "OrderedDict[int, Dict[str, Any]]" = OrderedDict()
+        self._next_key = 0
+
+    def record(
+        self,
+        source: str,
+        delivery_id: str,
+        outcome: str,
+        status_code: int,
+        reason: str = "",
+        incident_id: Optional[str] = None,
+        event_type: str = "",
+    ) -> None:
+        """One entry per delivery attempt; a redelivery gets its own entry."""
+        self._next_key += 1
+        self._entries[self._next_key] = {
+            "received_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "source": source,
+            "delivery_id": delivery_id,
+            "event_type": event_type,
+            "outcome": outcome,
+            "status_code": status_code,
+            "reason": reason,
+            "incident_id": incident_id,
+        }
+        while len(self._entries) > self.max_entries:
+            self._entries.popitem(last=False)
+
+    def recent(self) -> List[Dict[str, Any]]:
+        """The entries newest-first, as a plain list for the JSON surface."""
+        return list(reversed(self._entries.values()))
+
+    def size(self) -> int:
+        return len(self._entries)
+
+    def reset(self) -> None:
+        """Forget every entry. Used by the test fixture."""
+        self._entries.clear()
+        self._next_key = 0
+
+
 delivery_ledger = DeliveryLedger(max_entries=settings.WEBHOOK_DELIVERY_MEMORY)
+delivery_log = DeliveryLog(max_entries=settings.WEBHOOK_DELIVERY_MEMORY)
 
 
 def ingestion_state() -> List[Dict[str, Any]]:

@@ -179,6 +179,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | `GET /api/v1/sample_logs?shape=cloudwatch\|cloudtrail\|gcp_logging\|nginx\|kubernetes[&size=…]` | The same incident written in one provider shape, for the shape chips; a `size` beside it scales the record count, and an unknown shape or size answers 400 naming what is accepted. |
 | `GET /api/v1/webhooks` | The events each source accepts, the headers it signs, and whether a secret is configured. |
 | `POST /api/v1/webhooks/github`, `POST /api/v1/webhooks/linear` | Signed events, verified before parsing. See *Webhook events*. |
+| `GET /api/v1/webhooks/deliveries` | Recent deliveries, newest first, each with its outcome - ingested (with the incident id), duplicate, non-actionable, or refused (with the reason). Bounded and in-memory per process, so a restart clears it and the view says so. |
 | `/docs`, `/swagger` | The live schema in the dashboard's glass, and Swagger UI on its own page. |
 
 Every response carries an `X-Request-ID`. A caller that sent one keeps its own, so an id
@@ -495,6 +496,11 @@ reason:
 | Unreadable JSON | `400` naming the problem |
 | Signed but not worth triaging (`ping`, `closed`, a label delivery) | `200` with a reason |
 | Delivery id already handled | `200` with `duplicate: true`, no analyzer call |
+
+`GET /api/v1/webhooks/deliveries` lists recent deliveries, newest first, with their
+outcome - refusals and duplicates included - so "did that Linear issue sync?" is answered
+from the app instead of the server logs. The view is in-memory per process under the same
+`WEBHOOK_DELIVERY_MEMORY` bound as the ledger, and a restart clears it; the view says so.
 
 An issue update is triaged only when the priority, state, label or description changed, so
 correcting a title does not re-report the same issue. The response carries the report plus

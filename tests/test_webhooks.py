@@ -19,8 +19,10 @@ from src.config import settings
 from src.schema import IncidentReport, LogAnomaly, SeverityLevel
 from src.webhooks import (
     DeliveryLedger,
+    DeliveryLog,
     IgnoredEvent,
     delivery_ledger,
+    delivery_log,
     extract_log_lines,
     normalize_github_event,
     normalize_linear_event,
@@ -212,8 +214,10 @@ def webhook_setup(monkeypatch):
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", SECRET)
     monkeypatch.setenv("LINEAR_WEBHOOK_SECRET", SECRET)
     delivery_ledger.reset()
+    delivery_log.reset()
     yield
     delivery_ledger.reset()
+    delivery_log.reset()
 
 
 def mock_report() -> Dict[str, Any]:
@@ -824,3 +828,106 @@ def test_delivery_ledger_is_bounded():
     assert ledger.size() == 3
     assert ledger.already_handled("a") is False  # the oldest entry was evicted
     assert ledger.already_handled("d") is True
+
+
+# --- delivery visibility (issue #77) ------------------------------------------------
+
+
+def test_recent_deliveries_list_both_sources():
+    body_g = json.dumps(GITHUB_ISSUE_BODY).encode("utf-8")
+    body_l = json.dumps(LINEAR_ISSUE_BODY).encode("utf-8")
+    with patch("src.api.routes.engine") as mock_engine:
+        mock_engine.process_raw_logs.return_value = mock_report()
+        client.post(
+            "/api/v1/webhooks/github", headers=github_headers(body_g), content=body_g
+        )
+        client.post(
+            "/api/v1/webhooks/linear", headers=linear_headers(body_l), content=body_l
+        )
+
+    data = client.get("/api/v1/webhooks/deliveries").json()
+    # The view states its own bound instead of pretending to outlive the process.
+    assert "restart" in data["note"]
+    entries = data["entries"]
+    assert len(entries) == 2
+    newest, oldest = entries
+    assert newest["source"] == "linear"
+    assert oldest["source"] == "github"
+    assert newest["event_type"] == "issue_created"
+    for entry in (oldest, newest):
+        assert entry["outcome"] == "ingested"
+        assert entry["status_code"] == 200
+        assert entry["incident_id"] == "INC-WEBHOOK-1"
+        assert entry["received_at"]
+    assert oldest["delivery_id"] == "del-1"
+    assert newest["delivery_id"] == "evt-3f9a"
+
+
+def test_a_duplicate_redelivery_shows_as_duplicate_with_one_report():
+    body = json.dumps(GITHUB_ISSUE_BODY).encode("utf-8")
+    headers = github_headers(body, delivery="del-visibility")
+    with patch("src.api.routes.engine") as mock_engine:
+        mock_engine.process_raw_logs.return_value = mock_report()
+        client.post("/api/v1/webhooks/github", headers=headers, content=body)
+        second = client.post("/api/v1/webhooks/github", headers=headers, content=body)
+
+    assert second.json()["duplicate"] is True
+    mock_engine.process_raw_logs.assert_called_once()
+    entries = client.get("/api/v1/webhooks/deliveries").json()["entries"]
+    assert [entry["outcome"] for entry in entries] == ["duplicate", "ingested"]
+
+
+def test_a_refused_delivery_is_recorded_with_its_reason():
+    body = json.dumps(GITHUB_ISSUE_BODY).encode("utf-8")
+    headers = github_headers(body, signature_value="sha256=deadbeef")
+    response = client.post("/api/v1/webhooks/github", headers=headers, content=body)
+    assert response.status_code == 403
+
+    entry = client.get("/api/v1/webhooks/deliveries").json()["entries"][0]
+    assert entry["outcome"] == "refused"
+    assert entry["status_code"] == 403
+    assert entry["reason"] == "signature does not match the request body"
+    assert entry["delivery_id"] == "del-1"
+
+
+def test_a_non_actionable_event_is_recorded_with_its_reason():
+    payload = {**GITHUB_ISSUE_BODY, "action": "closed"}
+    body = json.dumps(payload).encode("utf-8")
+    client.post("/api/v1/webhooks/github", headers=github_headers(body), content=body)
+
+    entry = client.get("/api/v1/webhooks/deliveries").json()["entries"][0]
+    assert entry["outcome"] == "non_actionable"
+    assert entry["status_code"] == 200
+    assert "closed" in entry["reason"]
+    assert entry["event_type"] == "issues"
+
+
+def test_a_failed_pipeline_run_is_recorded_as_refused():
+    body = json.dumps(GITHUB_ISSUE_BODY).encode("utf-8")
+    failing = MagicMock()
+    failing.process_raw_logs.side_effect = ValueError("not an IncidentReport")
+    with patch("src.api.routes.engine", failing):
+        client.post(
+            "/api/v1/webhooks/github", headers=github_headers(body), content=body
+        )
+
+    entry = client.get("/api/v1/webhooks/deliveries").json()["entries"][0]
+    assert entry["outcome"] == "refused"
+    assert entry["status_code"] == 500
+    assert "not an IncidentReport" in entry["reason"]
+
+
+def test_delivery_log_is_bounded():
+    log = DeliveryLog(max_entries=3)
+    for index in range(4):
+        log.record(
+            "github", f"del-{index}", "ingested", 200, incident_id=f"INC-{index}"
+        )
+    assert log.size() == 3
+    entries = log.recent()
+    assert [entry["delivery_id"] for entry in entries] == ["del-3", "del-2", "del-1"]
+
+
+def test_the_contract_points_at_the_deliveries_view():
+    data = client.get("/api/v1/webhooks").json()
+    assert data["policy"]["recent_deliveries"] == "GET /api/v1/webhooks/deliveries"
