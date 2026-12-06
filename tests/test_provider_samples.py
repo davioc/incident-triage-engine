@@ -212,6 +212,6 @@ def test_the_picker_starts_with_generic_pressed():
 
 def test_the_caption_names_shapes_before_the_chips():
     html = client.get("/").text
-    caption = "pick a size, then a shape"
+    caption = "Medium is pre-selected"
     assert caption in html
     assert html.index(caption) < html.index('data-shape="cloudwatch"')
