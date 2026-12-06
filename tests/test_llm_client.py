@@ -351,3 +351,22 @@ def test_mock_report_puts_a_retrieved_runbook_first():
     assert report.recommended_actions[0] == "Follow runbook: PgBouncer pool exhaustion"
     assert "Restart the pool and raise max_pool_size." not in report.recommended_actions
     assert len(report.recommended_actions) > 1
+
+
+def test_mock_mode_judges_escalation_from_its_own_evidence():
+    """The offline report escalates only when its own severity says HIGH, matching the
+    schema rule that escalation tracks CRITICAL/HIGH. A quiet stream stays quiet, so the
+    dashboard chip varies with the log instead of always lighting up."""
+    analyzer = StructuredLogAnalyzer(mode="mock")
+
+    quiet = analyzer.analyze_logs(
+        "[2026-12-06 10:00:00] INFO auth-service=ok latency=4ms"
+    )
+    assert quiet.severity == SeverityLevel.MEDIUM
+    assert quiet.requires_escalation is False
+
+    loud = analyzer.analyze_logs(
+        "[2026-12-06 10:00:01] [ERROR] database-service timeout 500"
+    )
+    assert loud.severity == SeverityLevel.HIGH
+    assert loud.requires_escalation is True
