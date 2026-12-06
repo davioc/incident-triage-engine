@@ -39,10 +39,29 @@ def test_time_bucket_rounds_to_the_minute():
     assert bucket == "2026-11-28 09:12"
 
 
-def test_time_bucket_keeps_an_iso_timestamp_as_it_is():
-    """An ISO timestamp carries no space to split, so it is kept whole."""
-    ts = "2026-11-28T09:12:00.001Z"
-    assert time_bucket(ts) == ts
+def test_time_bucket_buckets_an_iso_timestamp_to_the_minute():
+    """An ISO-8601 stamp rounds to the minute like the space-separated shape, so a
+    burst of one failure clusters instead of reading as one line per entry."""
+    assert time_bucket("2026-11-28T09:12:00.001Z") == "2026-11-28 09:12"
+    assert time_bucket("2026-11-28T09:12:59.999Z") == "2026-11-28 09:12"
+
+
+def test_time_bucket_keeps_an_unreadable_stamp_as_it_is():
+    """A stamp with no recognisable shape is kept whole rather than bucketed."""
+    assert time_bucket("not a stamp") == "not a stamp"
+
+
+def test_iso_stamped_repeats_collapse_into_one_cluster():
+    """The shape a real stream carries: ISO stamps, one repeated failure, one cluster."""
+    entries = [
+        _entry("2026-11-28T09:12:%02d.959Z" % i, "redis cluster unreachable")
+        for i in range(12)
+    ]
+    clusters = cluster_error_lines(entries)
+    assert len(clusters) == 1
+    assert clusters[0]["count"] == 12
+    # The digest carries that cluster as one line, not one per entry.
+    assert build_digest(clusters).count("\n") == 0
 
 
 def test_clusters_group_by_signature_service_and_bucket():
@@ -214,6 +233,24 @@ def test_a_degraded_summary_pass_is_reported_as_unread():
 
     assert meta["summary_passes_failed"] >= 1
     assert meta["lines_unread"] > 0
+
+
+def test_iso_leftovers_digest_stays_compact():
+    """An ISO-stamped stream over the budget digests to failure shapes, not to one
+    line per leftover entry: the digest the report folds in stays short."""
+    raw = "\n".join(
+        "2026-11-28T09:12:%02d.000Z [ERROR] status=503 latency=900ms "
+        'msg="pgbouncer server pool exhausted"' % i
+        for i in range(8)
+    )
+    analyzer = _small_analyzer(tokens=40)
+    engine = IncidentTriageEngine(analyzer=analyzer, max_context_lines=50)
+
+    result = engine.process_raw_logs(raw)
+    summary = result["incident_report"]["summary"]
+    digest = summary.split("Leftover digest:")[-1]
+    # One cluster for the repeated shape: a single digest line, not eight.
+    assert digest.count("\n") <= 1
 
 
 def test_leftover_beyond_the_chunk_cap_counts_as_unread():

@@ -33,13 +33,25 @@ def signature_of(message: str) -> str:
 
 
 def time_bucket(timestamp: str) -> str:
-    """Round a timestamp to the minute so lines from one burst cluster together."""
-    parts = timestamp.split()
-    if len(parts) >= 2:
-        time_part = parts[1].split(":")
-        if len(time_part) >= 2:
-            return f"{parts[0]} {time_part[0]}:{time_part[1]}"
-    return timestamp
+    """Round a timestamp to the minute so lines from one burst cluster together.
+
+    The parser emits two shapes: "YYYY-MM-DD HH:MM:SS" and ISO-8601
+    "YYYY-MM-DDTHH:MM:SS", with or without fractional seconds and a trailing "Z".
+    A stamp carrying neither shape falls back to itself rather than inventing a
+    bucket, so an unreadable stamp never merges lines that should stay apart.
+    """
+    text = timestamp.strip()
+    if "T" in text:
+        date_part, _, time_part = text.partition("T")
+    else:
+        parts = text.split()
+        if len(parts) < 2:
+            return timestamp
+        date_part, time_part = parts[0], parts[1]
+    hour_minute = time_part.split(":")[:2]
+    if len(hour_minute) < 2:
+        return timestamp
+    return f"{date_part} {hour_minute[0]}:{hour_minute[1]}"
 
 
 def cluster_error_lines(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
