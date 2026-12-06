@@ -155,6 +155,18 @@ def test_dashboard_marks_the_pressed_chip_and_clears_the_pane():
     assert "pane.value = ''" in loader
 
 
+def test_dashboard_picker_pairs_a_size_with_a_shape():
+    """The size row is a pre-selector: pressing a shape refills the pane at the pressed
+    size, so one request has to carry both picks and the shape only travels when it is
+    not the generic burst."""
+    html = client.get("/").text
+    loader = html.split("function loadSampleLogs")[1]
+    assert "fillSamplePane()" in loader
+    fetch = html.split("function fillSamplePane")[1]
+    assert "size: sampleSize" in fetch
+    assert "params.set('shape', sampleShape)" in fetch
+
+
 def test_dashboard_sample_burst_parses():
     """What the chips load must survive the parser. parse_log_line anchors at the start
     of the line and process_raw_logs strips only the whole string, so indented lines

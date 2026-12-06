@@ -213,6 +213,11 @@ BUILDERS = {
     "kubernetes": _kubernetes,
 }
 
+# How each dashboard size scales a shape's natural record count, so the size
+# pre-selector reads the same in a provider shape as in the native bursts:
+# less traffic or more around the same failure arc.
+SIZE_FACTORS = {"small": 0.5, "medium": 1.0, "large": 2.0}
+
 # How many records each shape draws: enough that the failure arc appears with
 # ordinary traffic around it, few enough that the whole stream pastes in one go.
 COUNTS = {
@@ -224,18 +229,29 @@ COUNTS = {
 }
 
 
-def build_provider_sample(shape: str, seed: Optional[int] = None) -> str:
+def build_provider_sample(
+    shape: str, seed: Optional[int] = None, size: Optional[str] = None
+) -> str:
     """A sample stream in one provider shape, ready for a textarea.
 
     The stream tells the same incident the native bursts tell — the pool
     saturates, the upstream fails, health recovers — written in the shape the
     engine's adapter detects. `seed` reproduces one stream; omitted, every
-    request draws a different one. Raises `ValueError` for an unknown shape so
-    the caller can answer 400 naming the accepted shapes.
+    request draws a different one. `size` scales the record count by the same
+    factor the native bursts use; omitted, the shape draws its natural count.
+    Raises `ValueError` for an unknown shape or size so the caller can answer
+    400 naming what is accepted.
     """
     if shape not in BUILDERS:
         raise ValueError(
             f"unknown sample shape '{shape}', expected one of {sorted(BUILDERS)}"
         )
+    if size is not None and size not in SIZE_FACTORS:
+        raise ValueError(
+            f"unknown sample size '{size}', expected one of {sorted(SIZE_FACTORS)}"
+        )
+    count = COUNTS[shape]
+    if size is not None:
+        count = max(4, round(count * SIZE_FACTORS[size]))
     rng = random.Random(seed)
-    return BUILDERS[shape](rng, COUNTS[shape])
+    return BUILDERS[shape](rng, count)

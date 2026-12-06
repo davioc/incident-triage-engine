@@ -672,7 +672,10 @@ async def readiness_check(request: Request) -> JSONResponse:
     response_model=None,
 )
 async def sample_logs(
-    size: str = Query("small", description="small, medium or large"),
+    size: Optional[str] = Query(
+        None,
+        description="small, medium or large; small without a shape, medium with one",
+    ),
     shape: Optional[str] = Query(
         None, description="cloudwatch, cloudtrail, gcp_logging, nginx or kubernetes"
     ),
@@ -686,18 +689,23 @@ async def sample_logs(
     `src/provider_samples.py` so a shape chip fills the pane with something the
     engine adapts rather than counts as unparseable. Without one, the lines come
     from `src/sample_logs.py`, which writes them in the shapes `parse_log_line`
-    accepts, so pressing a size never reports its own input as unparseable. Each
-    request draws a fresh stream, which is what makes re-pressing a chip useful:
-    the pane refills with a different incident rather than the same text. Plain
-    text is deliberate: the dashboard drops the body straight into the textarea,
-    and the request is not a triage, so nothing is stored or analyzed. An unknown
-    size or shape answers 400 naming what is accepted rather than returning an
-    empty stream, which would look like the sample had nothing in it.
+    accepts, so pressing a size never reports its own input as unparseable. A
+    `size` alongside a `shape` scales that provider's record count, which is
+    what lets the dashboard's size pre-selector pair with any shape; without a
+    size the shape draws its natural count. Each request draws a fresh stream,
+    which is what makes re-pressing a chip useful: the pane refills with a
+    different incident rather than the same text. Plain text is deliberate: the
+    dashboard drops the body straight into the textarea, and the request is not
+    a triage, so nothing is stored or analyzed. An unknown size or shape answers
+    400 naming what is accepted rather than returning an empty stream, which
+    would look like the sample had nothing in it.
     """
     try:
         if shape is not None:
-            return PlainTextResponse(build_provider_sample(shape))
-        return PlainTextResponse(sample_text(size))
+            return PlainTextResponse(
+                build_provider_sample(shape, size=size or "medium")
+            )
+        return PlainTextResponse(sample_text(size or "small"))
     except ValueError as error:
         logger.warning("Rejected sample request: %s", error)
         return JSONResponse(
