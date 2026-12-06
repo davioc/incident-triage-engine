@@ -23,7 +23,7 @@ needs no key and no model; the fuller setup, including the path without Docker, 
 
 ![CI](https://github.com/davioc/incident-triage-engine/actions/workflows/main.yml/badge.svg)
 
-![SRE Triage Dashboard](docs/images/dashboard-ui-ver1.9.0.png)
+![SRE Triage Dashboard](docs/images/dashboard-ui-ver1.10.0.png)
 
 ## Dashboard
 
