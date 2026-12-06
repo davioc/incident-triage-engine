@@ -72,7 +72,55 @@ def save_report(
     with session_scope(url) as session:
         session.add(row)
         session.flush()
+        # The cap is applied at store time so a long-lived process bounds itself
+        # without an operator noticing the table grow.
+        _prune(session, settings.STORED_REPORT_LIMIT)
         return row.id
+
+
+def _prune(session, keep: int) -> int:
+    """Delete stored rows beyond the newest ``keep``; return how many went.
+
+    ``created_at`` ties are broken by id so the newest set is stable even when a
+    burst stores several reports inside the same clock tick.
+    """
+    keepers = (
+        select(TriageReportRow.id)
+        .order_by(TriageReportRow.created_at.desc(), TriageReportRow.id.desc())
+        .limit(keep)
+    )
+    doomed = select(TriageReportRow.id).where(TriageReportRow.id.not_in(keepers))
+    ids = list(session.scalars(doomed).all())
+    if ids:
+        (
+            session.query(TriageReportRow)
+            .filter(TriageReportRow.id.in_(ids))
+            .delete(synchronize_session=False)
+        )
+    return len(ids)
+
+
+def prune_reports(keep: Optional[int] = None, url: Optional[str] = None) -> int:
+    """Delete stored reports beyond the newest ``keep``; returns how many went.
+
+    ``keep`` defaults to ``settings.STORED_REPORT_LIMIT``; tests and operators pass
+    their own number to watch the cap work without waiting for it to bite.
+    """
+    limit = settings.STORED_REPORT_LIMIT if keep is None else keep
+    with session_scope(url) as session:
+        return _prune(session, limit)
+
+
+def clear_reports(url: Optional[str] = None) -> int:
+    """Delete every stored report and return how many went.
+
+    The quick-clear the dashboard button drives: destructive by design, so the
+    confirmation lives with the caller that knows its audience.
+    """
+    with session_scope(url) as session:
+        total = session.scalar(select(func.count()).select_from(TriageReportRow))
+        session.query(TriageReportRow).delete(synchronize_session=False)
+        return int(total or 0)
 
 
 def get_report(report_id: str, url: Optional[str] = None) -> Optional[Dict[str, Any]]:

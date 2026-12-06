@@ -385,6 +385,7 @@ def test_reports_endpoints_explain_disabled_storage():
     assert "DATABASE_URL" in client.get("/api/v1/reports").json()["detail"]
     assert client.get("/api/v1/reports/some-id").status_code == 503
     assert client.delete("/api/v1/reports/some-id").status_code == 503
+    assert client.delete("/api/v1/reports").status_code == 503
 
 
 @patch("src.api.routes.engine")
@@ -417,6 +418,23 @@ def test_triage_stores_the_report_then_reads_it_back(mock_engine, storage):
 
     assert client.delete(f"/api/v1/reports/{stored['report_id']}").status_code == 200
     assert client.get(f"/api/v1/reports/{stored['report_id']}").status_code == 404
+
+
+@patch("src.api.routes.engine")
+def test_clear_reports_deletes_every_stored_row(mock_engine, storage):
+    mock_engine.process_raw_logs.return_value = stub_triage_result()
+    client.post(
+        "/api/v1/triage",
+        json={
+            "raw_logs": "2026-09-04 18:00:01 [ERROR] 502 120ms - gateway Bad Gateway"
+        },
+    )
+    save_report(degraded_triage_result("INC-clear"))
+
+    response = client.delete("/api/v1/reports")
+    assert response.status_code == 200
+    assert response.json()["deleted"] == 2
+    assert client.get("/api/v1/reports").json()["reports"] == []
 
 
 def test_report_listing_rejects_an_unknown_severity(storage):
@@ -640,6 +658,15 @@ def test_summary_fragment_says_nothing_is_stored_yet(storage):
     fragment = client.get("/api/v1/reports/summary", headers=DASHBOARD_HEADERS)
     assert "0 stored" in fragment.text
     assert "Nothing stored yet" in fragment.text
+
+
+def test_the_notice_offers_a_quick_clear(storage):
+    """The stored reports are bounded by a cap, but the cap is not the operator's
+    control: the notice carries the quick-clear so an empty store is one armed click
+    away instead of a database session."""
+    fragment = client.get("/api/v1/reports/summary", headers=DASHBOARD_HEADERS)
+    assert 'id="clear-stored"' in fragment.text
+    assert "Clear stored" in fragment.text
 
 
 def test_the_notice_is_an_inset_block_not_a_second_layer_of_glass(storage):

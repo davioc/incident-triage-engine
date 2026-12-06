@@ -699,6 +699,49 @@
             setSubmitDisabled(false);
         }
 
+        // The stored-reports notice replaces itself on every refresh, so the clear
+        // control is reached through a document-level listener instead of a handler
+        // bound to the button. Two clicks: the first arms the button and renames it,
+        // the second deletes; five idle seconds disarm it again.
+        (function () {
+            let armedAt = 0;
+            document.addEventListener('click', async (event) => {
+                const button = event.target.closest('#clear-stored');
+                if (!button) return;
+                const now = Date.now();
+                if (now - armedAt > 5000) {
+                    armedAt = now;
+                    button.dataset.idleLabel = button.textContent;
+                    button.textContent = 'Confirm clear';
+                    setTimeout(() => {
+                        if (Date.now() - armedAt >= 4900 && document.contains(button)) {
+                            button.textContent = button.dataset.idleLabel || 'Clear stored';
+                        }
+                    }, 5000);
+                    return;
+                }
+                armedAt = 0;
+                let response;
+                try {
+                    response = await fetch('/api/v1/reports', { method: 'DELETE' });
+                } catch (error) {
+                    showRequestErrorText('Could not reach the clear-reports endpoint.', 0);
+                    return;
+                }
+                if (!response.ok) {
+                    showRequestErrorText('Clearing stored reports failed.', response.status);
+                    return;
+                }
+                // The notice swaps itself with the same call the triage flow uses.
+                if (window.htmx && document.getElementById('storage-status')) {
+                    window.htmx.ajax('GET', '/api/v1/reports/summary', {
+                        target: '#storage-status',
+                        swap: 'outerHTML',
+                    });
+                }
+            });
+        })();
+
         function stopTriageRun() {
             if (!triageCurrentJobId) return;
             const button = document.getElementById('triage-stop');
