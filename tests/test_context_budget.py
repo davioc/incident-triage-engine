@@ -17,6 +17,7 @@ from src.context_budget import (
     SOURCE_OVERRIDE,
     estimate_tokens,
     fit_lines,
+    full_prompt_estimate,
     resolve_context_window,
 )
 from src.llm_client import StructuredLogAnalyzer
@@ -260,6 +261,36 @@ def test_no_window_means_the_ceiling_alone_decides():
 
     assert budget == 6
     assert estimate == 100 + 6 * 25
+
+
+def test_the_full_estimate_matches_the_sent_estimate_when_nothing_was_dropped():
+    """The card names the full estimate as the target a window would have to hold, so
+    when no line was dropped the two numbers must agree: a target that differs from
+    the estimate of a complete request would be a second, contradicting answer."""
+    lines = ["x" * 100 for _ in range(6)]
+
+    budget, estimate = fit_lines(
+        lines, base_tokens=100, window_tokens=5000, reserve_tokens=50, ceiling=10
+    )
+    full = full_prompt_estimate(lines, base_tokens=100, reserve_tokens=50)
+
+    assert budget == 6
+    assert full == estimate
+
+
+def test_the_full_estimate_counts_the_lines_that_were_left_out():
+    """The target has to describe the whole error set, not the part that fit: a burst
+    cut by the window gets a number larger than the estimate of what was sent."""
+    lines = ["x" * 400 for _ in range(20)]  # 100 estimated tokens each
+
+    budget, estimate = fit_lines(
+        lines, base_tokens=0, window_tokens=300, reserve_tokens=0, ceiling=20
+    )
+    full = full_prompt_estimate(lines, base_tokens=0, reserve_tokens=0)
+
+    assert budget == 3
+    assert estimate == 300
+    assert full == 2000
 
 
 def test_context_window_is_a_value_not_a_claim():
