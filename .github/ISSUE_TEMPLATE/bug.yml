@@ -24,6 +24,20 @@ body:
     validations:
       required: false
   - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: >-
+        The closest rung of the severity ladder. If the report does not match one
+        cleanly, pick the nearest and say so in the body; triage re-ranks from there.
+      options:
+        - Sev 1 Blocker — crash, data loss, or core functionality blocked with no workaround
+        - Sev 2 Major — a major feature is broken; the rest works or a difficult workaround exists
+        - Sev 3 Minor — non-critical feature misbehaves; an easy workaround exists
+        - Sev 4 Trivial — visual or cosmetic flaw with no functional effect
+    validations:
+      required: true
+  - type: dropdown
     id: area
     attributes:
       label: Area
