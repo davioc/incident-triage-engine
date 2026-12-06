@@ -215,6 +215,23 @@ def test_sizes_are_a_segmented_control_with_medium_preselected():
     assert "moveSizeIndicator" in html
 
 
+def test_a_loaded_sample_offers_the_pane_back():
+    """The chips fill the pane silently, so a chip-first visitor never learns the field
+    accepts their own logs. The notice that arrives with a sample says so in one line,
+    starts hidden so first paint stays clean, and three paths retire it: Clear, a manual
+    edit, and a failed fetch that leaves the pane empty."""
+    html = client.get("/").text
+    assert 'id="sample-notice"' in html
+    assert "clear it or paste your own logs" in html
+    notice_class = re.search(r'id="sample-notice"[^>]*class="([^"]+)"', html).group(1)
+    assert "hidden" in notice_class.split()
+    fill = html.split("function fillSamplePane")[1]
+    assert "showSampleNotice()" in fill
+    assert "hideSampleNotice()" in fill
+    assert "addEventListener('input', hideSampleNotice)" in html
+    assert 'onclick="clearPane()"' in html
+
+
 def test_one_glass_material_covers_every_surface():
     """Header, input column, output column, report card and notice are one material, so
     dark mode no longer has three fills that disagree. Light carries a lighter fill, a

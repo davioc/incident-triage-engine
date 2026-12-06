@@ -332,7 +332,15 @@
                  stored-report notice. -->
             <form onsubmit="submitTriage(event)"
                   class="flex-1 flex flex-col space-y-4">
-                
+
+                <!-- The notice appears only with a sample burst: it is the one place
+                     that tells a chip-first visitor the pane below takes their own
+                     logs, and it retires on Clear, on typing, or on a failed fetch. -->
+                <div id="sample-notice" role="status"
+                     class="hidden px-3 py-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 text-[11px] leading-relaxed text-indigo-700 dark:text-indigo-300">
+                    Sample loaded &mdash; clear it or paste your own logs to analyze those instead.
+                </div>
+
                 <div class="flex-1 flex flex-col">
                     <label for="raw_logs" class="sr-only">Raw Log Payload</label>
                     <!-- An input sinks rather than lifts: the dark fill is the darkest
@@ -368,7 +376,7 @@
                         <span>Analyze Payload</span>
                     </button>
                     <button type="button"
-                            onclick="document.getElementById('raw_logs').value=''"
+                            onclick="clearPane()"
                             class="h-11 px-4 py-2.5 text-sm rounded-lg flex items-center justify-center bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-900 dark:text-white transition-colors">
                         Clear
                     </button>
@@ -889,13 +897,33 @@
                         return response.json().then((body) => {
                             console.warn('Sample request failed:', body.error);
                             pane.value = '';
+                            hideSampleNotice();
                         });
                     }
                     return response.text().then((text) => {
                         pane.value = text;
+                        showSampleNotice();
                     });
                 });
         }
+
+        // The notice is the pane's way of saying "this is a sample, the field is still
+        // yours". It appears with a loaded burst and retires the moment the visitor
+        // clears the field, types into it, or the fetch fails and leaves it empty.
+        function showSampleNotice() {
+            document.getElementById('sample-notice').classList.remove('hidden');
+        }
+
+        function hideSampleNotice() {
+            document.getElementById('sample-notice').classList.add('hidden');
+        }
+
+        function clearPane() {
+            document.getElementById('raw_logs').value = '';
+            hideSampleNotice();
+        }
+
+        document.getElementById('raw_logs').addEventListener('input', hideSampleNotice);
 
         // The script sits at the end of the body, so the track and its pressed segment
         // already exist here: place the indicator under Medium on first paint instead of
