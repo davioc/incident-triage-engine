@@ -207,3 +207,19 @@ def fit_lines(
     # would be a confident answer built on no evidence. The estimate then names the
     # overflow, and the degraded reason says what the endpoint actually rejected.
     return max(count, 1 if candidates else 0), overhead + total
+
+
+def full_prompt_estimate(
+    lines: List[str],
+    base_tokens: int,
+    reserve_tokens: int,
+) -> int:
+    """What the prompt would carry if every line fit, on the same basis fit_lines uses.
+
+    The card's truncation hint needs a target to name, and a target guessed from the
+    lines that were sent says nothing about the ones that were not. This counts the
+    real characters of the whole error set over the same overhead, so the number it
+    returns is the window a reader would have to hold to lose no line - an estimate,
+    labelled as one, rather than a wish.
+    """
+    return base_tokens + reserve_tokens + sum(estimate_tokens(line) for line in lines)

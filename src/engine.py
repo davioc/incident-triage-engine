@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.cancellation import CancelToken, TriageCancelled
 from src.config import settings
-from src.context_budget import fit_lines
+from src.context_budget import fit_lines, full_prompt_estimate
 from src.log_parser import parse_log_line
 from src.provider_log_shapes import adapt_provider_text
 from src.llm_client import StructuredLogAnalyzer
@@ -241,12 +241,19 @@ class IncidentTriageEngine:
 
         analyzer = self._get_analyzer()
         window = analyzer.context_window()
+        overhead = analyzer.prompt_overhead_tokens(runbook_context)
         budget_lines, prompt_estimate = fit_lines(
             candidate_lines,
-            analyzer.prompt_overhead_tokens(runbook_context),
+            overhead,
             window.tokens,
             settings.TRIAGE_REPLY_TOKEN_RESERVE,
             ceiling,
+        )
+        # What the prompt would have carried with every error line, on the same basis
+        # the planner used: the number the card names as the target when a ceiling or
+        # a window stopped this run short.
+        full_estimate = full_prompt_estimate(
+            candidate_lines, overhead, settings.TRIAGE_REPLY_TOKEN_RESERVE
         )
         context_lines = candidate_lines[:budget_lines]
         compressed_context = "\n".join(context_lines)
@@ -389,6 +396,10 @@ class IncidentTriageEngine:
                 # Estimated from the real characters of what the request carried:
                 # instructions, schema, runbooks and the log lines together.
                 "prompt_tokens_estimate": prompt_estimate,
+                # The same estimate with every error line in: the window a reader
+                # would need to lose no line, named by the card when lines were
+                # left out.
+                "full_context_tokens_estimate": full_estimate,
                 "anomaly_source": anomaly_source,
                 "anomalies_backfilled": anomalies_backfilled,
                 # Pass accounting for the reduction passes: how much of the stream the

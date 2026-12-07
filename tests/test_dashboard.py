@@ -10,15 +10,18 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from src.api.routes import (
     AMBER_FLAG_CLASSES,
+    BADGE_CLASSES,
     CONTROL_SIZE_CLASSES,
     CTA_CLASSES,
     DOT_DEGRADED_CLASSES,
     DOT_HEALTHY_CLASSES,
     GLASS_PANEL_CLASSES,
     GLASS_RULE_CLASSES,
+    MODE_TAG_CLASSES,
     NAV_ACTIVE_CSS,
     NAV_PILL_CLASSES,
     TEXT_EYEBROW_CLASSES,
+    render_storage_status_html,
     render_triage_html,
 )
 from src.config import settings
@@ -641,6 +644,9 @@ def test_report_says_what_the_pipeline_read():
                 "context_window_tokens": 32768,
                 "context_window_source": SOURCE_HOST_ALLOCATION,
                 "prompt_tokens_estimate": 1580,
+                "context_budget_lines": 50,
+                "context_line_ceiling": 200,
+                "full_context_tokens_estimate": 5230,
                 "unparseable_lines": 4,
                 "analysis_mode": "ollama",
                 "model": "llama3.2",
@@ -648,18 +654,23 @@ def test_report_says_what_the_pipeline_read():
         }
     )
 
-    assert "Pipeline reads:" in fragment
-    assert "lines read: 600" in fragment
-    assert "error lines: 210" in fragment
-    assert "sent 50 of 210 error lines" in fragment
-    assert "summary passes reviewed: 2" in fragment
-    assert "1 summary pass(es) recorded as unread" in fragment
-    assert "160 lines left unread after reduction" in fragment
-    assert "sized against a 32,768-token allocation reported by the host" in fragment
-    assert "prompt estimated at 1,580 tokens" in fragment
-    assert "unparseable: 4" in fragment
+    assert "Pipeline reads" in fragment
+    assert "Lines read:" in fragment
+    assert "Error lines detected:" in fragment
+    assert "Sent to model:" in fragment
+    assert "Model’s token allocation:" in fragment
+    assert "32,768" in fragment
+    assert "Estimated prompt:" in fragment
+    assert "1,580 tokens" in fragment
+    assert "Summary passes reviewed:" in fragment
     assert AMBER_FLAG_CLASSES in fragment
-    assert "TRIAGE_MODEL_CONTEXT_TOKENS" in fragment
+    assert "Unparseable lines:" in fragment
+    # The window bound this run, so the hint names the host's knob and the token
+    # target the full error set would need - not a list of every knob in the product.
+    assert "OLLAMA_CONTEXT_LENGTH" in fragment
+    assert "to at least 5,230" in fragment
+    assert "every error line fits" in fragment
+    assert "TRIAGE_MAX_CONTEXT_LINES" not in fragment
 
 
 def test_an_assumed_allocation_is_reported_as_an_assumption():
@@ -677,17 +688,49 @@ def test_an_assumed_allocation_is_reported_as_an_assumption():
                 "context_window_tokens": 4096,
                 "context_window_source": SOURCE_ASSUMED_DEFAULT,
                 "prompt_tokens_estimate": 3980,
+                "context_budget_lines": 28,
+                "context_line_ceiling": 500,
+                "full_context_tokens_estimate": 4100,
             },
         }
     )
 
-    assert "sent 28 of 263 error lines" in fragment
-    assert (
-        "sized against 4,096 assumed tokens - the host reported no allocation"
-        in fragment
+    assert "Sent to model:" in fragment
+    assert "4,096" in fragment
+    assert "(assumed - host reported none)" in fragment
+    # An assumed window is a number this process chose, so the hint points at the
+    # setting here rather than at the host that reported nothing.
+    assert "TRIAGE_MODEL_CONTEXT_TOKENS" in fragment
+    assert "to at least 4,100" in fragment
+    assert "OLLAMA_CONTEXT_LENGTH" not in fragment
+
+
+def test_a_line_ceiling_stops_the_prompt_and_names_its_own_target():
+    """When the line ceiling binds while the window still holds room, naming the
+    window would send the reader to raise a number that changes nothing. The ceiling
+    and the exact line count that would have fit are both known, so the hint names
+    the ceiling and its target instead."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "metadata": {
+                "total_logs_ingested": 600,
+                "error_logs_analyzed": 263,
+                "context_lines_sent": 28,
+                "context_window_tokens": 32768,
+                "context_window_source": SOURCE_HOST_ALLOCATION,
+                "context_budget_lines": 28,
+                "context_line_ceiling": 28,
+                "full_context_tokens_estimate": 4100,
+            },
+        }
     )
-    assert "OLLAMA_CONTEXT_LENGTH" in fragment
+
+    assert "-line ceiling stopped the prompt at 28 lines" in fragment
     assert "TRIAGE_MAX_CONTEXT_LINES" in fragment
+    assert "to 263 and every error line fits" in fragment
+    assert "window stopped the prompt" not in fragment
+    assert "OLLAMA_CONTEXT_LENGTH" not in fragment
 
 
 def test_a_burst_that_fits_the_context_window_reports_no_truncation():
@@ -709,12 +752,65 @@ def test_a_burst_that_fits_the_context_window_reports_no_truncation():
         }
     )
 
-    assert "Pipeline reads:" in fragment
-    assert "past the context window" not in fragment
-    assert "were not sent" not in fragment
-    assert "unparseable:" not in fragment
-    assert "no model window" in fragment
+    assert "Pipeline reads" in fragment
+    assert "Mock-derived report - no model used." in fragment
+    assert "Sent to model:" not in fragment
+    assert "Model’s token allocation:" not in fragment
+    assert "Unparseable lines:" not in fragment
     assert "raise TRIAGE_MODEL_CONTEXT_TOKENS" not in fragment
+
+
+def test_stored_rows_tag_their_backend():
+    """A stored row says which backend wrote it beside its title, so a mock report
+    is told apart at a glance instead of by the mono origin whisper on the right.
+    The model name lives in the tag when the row carries one, and a row from before
+    the column existed keeps saying so instead of wearing an empty tag."""
+    fragment = render_storage_status_html(
+        {
+            "enabled": True,
+            "total": 3,
+            "degraded": 0,
+            "reports": [
+                {
+                    "id": "r1",
+                    "title": "Mock report",
+                    "severity": "HIGH",
+                    "analysis_mode": "mock",
+                    "model": None,
+                    "degraded": False,
+                    "created_at": "2026-12-06T21:00:00",
+                },
+                {
+                    "id": "r2",
+                    "title": "Model report",
+                    "severity": "MEDIUM",
+                    "analysis_mode": "ollama",
+                    "model": "llama3.2",
+                    "degraded": False,
+                    "created_at": "2026-12-06T21:05:00",
+                },
+                {
+                    "id": "r3",
+                    "title": "Old row",
+                    "severity": "LOW",
+                    "analysis_mode": None,
+                    "model": None,
+                    "degraded": False,
+                    "created_at": "2026-12-06T21:10:00",
+                },
+            ],
+        }
+    )
+
+    assert ">MOCK<" in fragment
+    assert ">llama3.2<" in fragment
+    # Mock wears the outline tag, model wears the indigo tint: the two backends
+    # are told apart by the tag's color before its text is read.
+    assert MODE_TAG_CLASSES in fragment
+    assert BADGE_CLASSES in fragment
+    assert "unknown backend" in fragment
+    # The model name is not repeated on the right of its own row anymore.
+    assert fragment.count("llama3.2") == 1
 
 
 def test_report_names_who_wrote_the_anomaly_rows():

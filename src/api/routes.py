@@ -1489,6 +1489,14 @@ NEUTRAL_PILL_CLASSES = (
     "bg-slate-900/5 text-slate-700 dark:bg-white/10 dark:text-slate-200"
     " border border-slate-900/10 dark:border-white/15"
 )
+# The backend tag on a stored row sits on the notice's inset surface, so a mock row
+# takes an outline instead of a fill: a translucent white layer inside the notice
+# stacks two lifts into one box, the same reason the notice itself sinks rather
+# than rises. A model row keeps the indigo tint, so mock and model reports are
+# told apart by the tag's color as well as its text.
+MODE_TAG_CLASSES = (
+    "text-slate-500 dark:text-slate-400 border border-slate-900/15 dark:border-white/20"
+)
 ESCALATION_CLASSES = (
     "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25"
 )
@@ -1607,58 +1615,143 @@ def _tokens(tokens: Optional[int]) -> str:
     return f"{tokens:,}" if tokens else ""
 
 
-# The footer names where a number can be changed as well as what it was. An assumed
-# default is a guess a reader can correct, and an allocation is a fact the host owns, so
-# the two are worth pointing at: one is a setting here, the other is a setting there.
-_SIZE_RAISE_HINT = (
-    '<p class="text-[10px] {TEXT_META_CLASSES} font-mono">'
-    "raise TRIAGE_MODEL_CONTEXT_TOKENS, OLLAMA_CONTEXT_LENGTH on the Ollama host, "
-    "or TRIAGE_MAX_CONTEXT_LINES</p>"
-)
+def _truncation_hint(meta: Dict[str, Any]) -> str:
+    """What to raise, and to how much, when lines were actually left out.
 
-
-def _sizing_note(meta: Dict[str, Any]) -> str:
-    """How the request was sized, phrased with the words the number actually earned.
-
-    A host allocation, an override and an assumed default are three different kinds of
-    answer and are read as three different sentences. Mock mode has no window at all,
-    which is stated instead of reporting a size the endpoint never had.
+    The old hint listed every knob the product has and left the reader to guess which
+    one bound this run and what number to move it to, which read as a diagnosis nobody
+    had made. The budget and the ceiling are both in the metadata, so the card names
+    the one that stopped this prompt and the target that would have let every error
+    line through: the line ceiling when it bound, and the window - with a token target
+    estimated from the real characters of the full error set - when it did. Mock mode
+    has no window, so nothing bound and nothing is said. The sentence wears the same
+    amber as the loss flags it explains, so the advice and the loss read as one
+    warning cluster instead of a neutral footnote under an amber stat.
     """
+    sent = meta.get("context_lines_sent")
+    analyzed = meta.get("error_logs_analyzed") or 0
+    tokens = meta.get("context_window_tokens")
+    if sent is None or sent >= analyzed or not tokens:
+        return ""
+
+    budget = meta.get("context_budget_lines")
+    ceiling = meta.get("context_line_ceiling")
+    if budget is not None and ceiling is not None and budget >= ceiling:
+        # The line ceiling stopped the prompt while the window still held room, so
+        # raising the window would change nothing and the hint must not say so.
+        return (
+            f'<p class="text-xs {AMBER_FLAG_CLASSES}">The '
+            f'<span class="font-mono">{_esc(ceiling)}</span>-line ceiling stopped the '
+            f"prompt at {_esc(sent)} lines with the window still holding room; raise "
+            f'<span class="font-mono">TRIAGE_MAX_CONTEXT_LINES</span> to '
+            f"{_esc(analyzed)} and every error line fits.</p>"
+        )
+
+    if meta.get("context_window_source") == SOURCE_HOST_ALLOCATION:
+        knob = '<span class="font-mono">OLLAMA_CONTEXT_LENGTH</span> on the Ollama host'
+    else:
+        # An override and an assumed default are both numbers this process was told
+        # or chose, so the setting that changes them lives here, not on the host.
+        knob = '<span class="font-mono">TRIAGE_MODEL_CONTEXT_TOKENS</span>'
+
+    full = meta.get("full_context_tokens_estimate")
+    target = f" to at least {_esc(_tokens(full))}" if full else ""
+    return (
+        f'<p class="text-xs {AMBER_FLAG_CLASSES}">The {_esc(_tokens(tokens))}-token '
+        f"window stopped the prompt at {_esc(sent)} lines; raise {knob}{target} and "
+        "every error line fits.</p>"
+    )
+
+
+def _read_stat(label: str, value: Any, amber: bool = False) -> str:
+    """One label/value pair in the read card.
+
+    The label takes the inset's meta voice and the value mono, so a number reads
+    as a measurement rather than prose; amber marks a stat that says lines were
+    lost, which is a warning and not a metric.
+    """
+    if amber:
+        return (
+            f'<span class="text-xs {AMBER_FLAG_CLASSES}">{_esc(label)}: '
+            f'<span class="font-mono">{_esc(value)}</span></span>'
+        )
+    return (
+        f'<span class="text-xs {INSET_META_CLASSES}">{_esc(label)}: '
+        f'<span class="font-mono {TEXT_BODY_CLASSES}">{_esc(value)}</span></span>'
+    )
+
+
+def _render_read_card(meta: Dict[str, Any]) -> str:
+    """What stage 1 read, what reached the model, and what the request was sized
+    against, as a small card.
+
+    Each fact gets its own label and value instead of one run-on mono sentence:
+    the sent count appears only when the window actually dropped error lines, the
+    widen-the-room hint follows a real truncation rather than every run, and mock
+    mode says plainly that no model answered instead of describing a window the
+    endpoint never had.
+    """
+    analyzed = meta.get("error_logs_analyzed") or 0
+    sent = meta.get("context_lines_sent")
+    dropped = max(analyzed - sent, 0) if sent is not None else 0
+
+    stats = [
+        _read_stat("Lines read", meta.get("total_logs_ingested")),
+        _read_stat("Error lines detected", analyzed),
+    ]
+    if sent is not None and dropped:
+        stats.append(_read_stat("Sent to model", f"{sent} of {analyzed}", amber=True))
+
     source = meta.get("context_window_source")
     tokens = meta.get("context_window_tokens")
-
-    if source == SOURCE_NOT_APPLICABLE:
-        return "no model window - mock mode answers with no model, so the line ceiling alone decided"
-
-    if not tokens:
-        return ""
-
-    if source == SOURCE_HOST_ALLOCATION:
-        phrase = (
-            f"sized against a {_tokens(tokens)}-token allocation reported by the host"
+    if source == SOURCE_NOT_APPLICABLE or not tokens:
+        sizing = (
+            f'<p class="text-xs {TEXT_BODY_CLASSES}">'
+            "Mock-derived report - no model used.</p>"
         )
-    elif source == SOURCE_OVERRIDE:
-        phrase = f"sized against {_tokens(tokens)} tokens stated in TRIAGE_MODEL_CONTEXT_TOKENS"
-    elif source == SOURCE_ASSUMED_DEFAULT:
-        phrase = f"sized against {_tokens(tokens)} assumed tokens - the host reported no allocation"
+        hint = ""
     else:
-        phrase = f"sized against {_tokens(tokens)} tokens"
+        allocation = _tokens(tokens)
+        if source == SOURCE_OVERRIDE:
+            allocation += " (override)"
+        elif source == SOURCE_ASSUMED_DEFAULT:
+            allocation += " (assumed - host reported none)"
+        sizing = _read_stat("Model’s token allocation", allocation)
+        estimate = meta.get("prompt_tokens_estimate")
+        if estimate:
+            sizing += _read_stat("Estimated prompt", f"{_tokens(estimate)} tokens")
+        hint = _truncation_hint(meta)
 
-    estimate = meta.get("prompt_tokens_estimate")
-    if estimate:
-        phrase += (
-            f" · prompt estimated at {_tokens(estimate)} tokens from its characters"
+    extras = []
+    summary_passes = meta.get("chunks_reviewed") or 0
+    failed = meta.get("summary_passes_failed") or 0
+    unread = meta.get("lines_unread") or 0
+    unparseable = meta.get("unparseable_lines") or 0
+    if summary_passes:
+        extras.append(_read_stat("Summary passes reviewed", summary_passes))
+    if failed:
+        extras.append(_read_stat("Summary passes unread", failed, amber=True))
+    if unread:
+        extras.append(_read_stat("Lines left unread", unread, amber=True))
+    if unparseable:
+        extras.append(_read_stat("Unparseable lines", unparseable))
+
+    rows = [
+        f'<div class="flex flex-wrap gap-x-4 gap-y-1">{"".join(stats)}</div>',
+        f'<div class="flex flex-wrap gap-x-4 gap-y-1">{sizing}</div>',
+    ]
+    if extras:
+        rows.append(
+            f'<div class="flex flex-wrap gap-x-4 gap-y-1">{"".join(extras)}</div>'
         )
-    return phrase
-
-
-def _sizing_hint(meta: Dict[str, Any]) -> str:
-    """The line telling a reader how to widen the room, only where widening means anything."""
-    if meta.get("context_window_source") == SOURCE_NOT_APPLICABLE:
-        return ""
-    if not meta.get("context_window_tokens"):
-        return ""
-    return _SIZE_RAISE_HINT.format(TEXT_META_CLASSES=TEXT_META_CLASSES)
+    if hint:
+        rows.append(hint)
+    return (
+        f'<div class="rounded-lg px-3 py-2 space-y-1.5 {GLASS_INSET_CLASSES}">'
+        f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Pipeline reads</h4>'
+        + "".join(rows)
+        + "</div>"
+    )
 
 
 def render_storage_status_html(payload: Dict[str, Any]) -> str:
@@ -1703,22 +1796,39 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
         chip_class = SEVERITY_CHIP_CLASSES.get(
             severity, "text-slate-400 border-slate-700 bg-slate-900"
         )
-        origin = _esc(entry.get("analysis_mode") or "unknown backend")
-        if entry.get("model"):
-            origin += f" &middot; {_esc(entry['model'])}"
+        # The backend tag sits beside the severity chip so a mock report is told
+        # apart at a glance instead of by a mono whisper on the right; the model
+        # name lives in the tag when the row carries one, so neither fact is
+        # repeated twice on the same line.
+        mode = entry.get("analysis_mode")
+        model = entry.get("model")
+        tag = ""
+        if mode or model:
+            tag_classes = BADGE_CLASSES if model else MODE_TAG_CLASSES
+            tag = (
+                '<span class="px-1.5 py-0.5 rounded text-[10px] font-medium '
+                f'shrink-0 {tag_classes}">{_esc(model or str(mode).upper())}'
+                "</span>"
+            )
+        origin_parts = []
         if entry.get("degraded"):
-            origin += f' <span class="{AMBER_FLAG_CLASSES}">degraded</span>'
+            origin_parts.append(f'<span class="{AMBER_FLAG_CLASSES}">degraded</span>')
+        if not mode and not model:
+            origin_parts.append("unknown backend")
+        origin_parts.append(_stamp(entry.get("created_at")))
+        origin = " &middot; ".join(origin_parts)
 
         rows.append(
             '<div class="flex items-center justify-between gap-3 py-1 text-xs">'
             '<span class="flex items-center gap-2 min-w-0">'
             f'<span class="px-1.5 py-0.5 rounded border text-[10px] font-medium '
             f'{chip_class} shrink-0">{severity}</span>'
-            f'<a class="{LINK_CLASSES} truncate" target="_blank" '
+            + tag
+            + f'<a class="{LINK_CLASSES} truncate" target="_blank" '
             f'href="/api/v1/reports/{_esc(entry.get("id", ""))}">'
             f'{_esc(entry.get("title", "Untitled report"))}</a></span>'
             f'<span class="font-mono text-[10px] {INSET_META_CLASSES} shrink-0">'
-            f"{origin} &middot; {_stamp(entry.get('created_at'))}</span></div>"
+            f"{origin}</span></div>"
         )
 
     body = "".join(rows) or (
@@ -1890,48 +2000,13 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         )
 
     # What stage 1 read, how much of it reached the model, and what the request was
-    # sized against. The largest chip is cut to whatever fits the context the answering
-    # endpoint holds, so a report over that stream states which lines it read, how many
-    # were left out, and whether the limit it used was a fact from the host or an
-    # assumption this process had to make.
+    # sized against, as a card: the largest chip is cut to whatever fits the context
+    # the answering endpoint holds, so a report over that stream states which lines
+    # it read, how many were left out, and whether the limit it used was a fact from
+    # the host or an assumption this process had to make.
     read_note = ""
     if meta.get("total_logs_ingested") is not None:
-        facts = [
-            f"lines read: {_esc(meta.get('total_logs_ingested'))}",
-            f"error lines: {_esc(meta.get('error_logs_analyzed'))}",
-        ]
-        sent = meta.get("context_lines_sent")
-        if sent is not None:
-            facts.append(
-                f"sent {_esc(sent)} of {_esc(meta.get('error_logs_analyzed'))} error lines"
-            )
-        summary_passes = meta.get("chunks_reviewed") or 0
-        failed = meta.get("summary_passes_failed") or 0
-        unread = meta.get("lines_unread") or 0
-        if summary_passes:
-            facts.append(f"summary passes reviewed: {_esc(summary_passes)}")
-        if failed:
-            facts.append(
-                f'<span class="{AMBER_FLAG_CLASSES}">'
-                f"{_esc(failed)} summary pass(es) recorded as unread</span>"
-            )
-        if unread:
-            facts.append(
-                f'<span class="{AMBER_FLAG_CLASSES}">'
-                f"{_esc(unread)} lines left unread after reduction</span>"
-            )
-        sizing = _sizing_note(meta)
-        if sizing:
-            facts.append(sizing)
-        unparseable = meta.get("unparseable_lines") or 0
-        if unparseable:
-            facts.append(f"unparseable: {_esc(unparseable)}")
-        read_note = (
-            f'<div class="space-y-1 pt-2 border-t {GLASS_RULE_CLASSES}">'
-            f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Pipeline reads:</h4>'
-            f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono">'
-            f"{' · '.join(facts)}</p>" + _sizing_hint(meta) + "</div>"
-        )
+        read_note = _render_read_card(meta)
 
     return f"""
     <div class="p-6 rounded-xl space-y-4 {GLASS_PANEL_CLASSES}">
