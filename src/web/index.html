@@ -364,9 +364,10 @@
                 <p id="paste-estimate"
                    class="hidden px-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400"></p>
             
-                <!-- Action row: the backend control, the submit button and the reset. All
-                     three are pinned to one height so a wrapped backend label does not
-                     stretch *Serving* past the buttons beside it. -->
+                <!-- Action row: the backend control, the per-run ceiling, the submit
+                     button and the reset. All are pinned to one height so a wrapped
+                     backend label does not stretch *Serving* past the controls beside
+                     it. -->
                 <div id="action-row" class="flex items-center space-x-3 pt-2">
                     <!-- Serving menu: rendered by /api/v1/mode so the markup lives in one
                          place. hx-target="this" is required: HTMX inherits hx-target from
@@ -377,6 +378,20 @@
                          hx-trigger="load"
                          hx-target="this"
                          hx-swap="outerHTML"></div>
+                    <!-- The per-run ceiling: blank sends nothing and the server's env
+                         ceiling applies, so the placeholder names that ceiling and the
+                         blank field still says what it defaults to. The API already
+                         takes this per request; the field only lets the dashboard
+                         exercise it without curl. -->
+                    <label for="context-ceiling" class="sr-only">Max context lines</label>
+                    <input id="context-ceiling"
+                           type="number"
+                           min="5"
+                           max="500"
+                           step="1"
+                           placeholder="{{MAX_CONTEXT_LINES}}"
+                           title="Lines the pipeline reads directly per run, 5 to 500; blank uses the server default"
+                           class="w-16 h-11 shrink-0 px-2 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-colors">
                     <!-- The primary action is a saturated fill, spelled the same as
                         CTA_CLASSES in src/api/routes.py: a translucent button beside
                         translucent panels would leave nothing to press. -->
@@ -594,7 +609,8 @@
                 pane.reportValidity();
                 return;
             }
-            startTriageRun(logs);
+            const ceiling = document.getElementById('context-ceiling').value;
+            startTriageRun(logs, ceiling ? Number(ceiling) : null);
         }
 
         function setSubmitDisabled(disabled) {
@@ -602,15 +618,21 @@
             if (button) button.disabled = disabled;
         }
 
-        function startTriageRun(logs) {
+        function startTriageRun(logs, ceiling) {
             clearTriagePoll();
             setSubmitDisabled(true);
             showSpinner(true);
             showProgress('Starting the triage job...');
+            // A blank ceiling stays out of the body entirely: the server's env ceiling
+            // is the default, and sending null would say the same with more ceremony.
+            const payload = { raw_logs: logs };
+            if (ceiling) {
+                payload.max_context_lines = ceiling;
+            }
             fetch('/api/v1/triage/jobs', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ raw_logs: logs }),
+                body: JSON.stringify(payload),
             })
                 .then(async (response) => {
                     const body = await response.json().catch(() => ({}));

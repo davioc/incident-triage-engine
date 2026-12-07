@@ -870,3 +870,16 @@ def test_the_paste_pane_carries_its_estimate_line():
         ' dark:text-slate-400"' in html
     )
     assert "/api/v1/context-window" in html
+
+
+def test_the_action_row_carries_a_per_run_ceiling_field():
+    """The API takes the ceiling per request, so the dashboard exercises it too: the
+    field sits in the action row, a blank value stays out of the request body entirely,
+    and its placeholder names the server's env ceiling so a blank field still says what
+    it defaults to."""
+    html = client.get("/").text
+
+    assert 'id="context-ceiling"' in html
+    assert f'placeholder="{settings.TRIAGE_MAX_CONTEXT_LINES}"' in html
+    assert "ceiling ? Number(ceiling) : null" in html
+    assert "payload.max_context_lines = ceiling" in html
