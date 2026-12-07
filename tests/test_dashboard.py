@@ -891,15 +891,18 @@ def test_the_action_row_carries_a_per_run_ceiling_field():
     assert "#context-ceiling::-webkit-inner-spin-button" in html
 
 
-def test_the_ceiling_pill_straddles_the_pane_and_listens_for_the_clip_hint():
-    """The pill is a property of the pane, not of the form inside it: it straddles the
-    pane's top-right border at the inset the bottom buttons keep from theirs. The
-    report's clip flag drives its amber border — the page reads the attribute the
-    fragment carries and holds the state until the pane changes."""
+def test_the_ceiling_pill_seats_in_the_form_top_row_and_listens_for_the_clip_hint():
+    """The pill caps the field it limits: it sits at the form's top-right in flow,
+    beside the payload label, not floating off the pane's shoulder. The report's clip
+    flag drives its amber border — the page reads the attribute the fragment carries
+    and holds the state until the pane changes."""
     html = client.get("/").text
 
     assert 'id="ceiling-pill"' in html
-    assert "absolute -top-[22px] right-5" in html
+    # In flow at the form's top row: the payload label and the pill share one
+    # justify-between row, and nothing offsets the pill outside its pane.
+    assert "flex items-center justify-between gap-3 mb-1" in html
+    assert "absolute -top-" not in html
     assert "function setCeilingHint(on)" in html
     assert '[data-ceiling-clipped="true"]' in html
     # The hint retires with whatever the pane still held: typing, clearing and a chip
