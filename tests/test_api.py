@@ -11,7 +11,11 @@ import pytest
 from fastapi.testclient import TestClient
 from src.api import app, routes
 from src.config import settings
-from src.context_budget import SOURCE_NOT_APPLICABLE
+from src.context_budget import (
+    CHARS_PER_TOKEN,
+    SOURCE_ASSUMED_DEFAULT,
+    SOURCE_NOT_APPLICABLE,
+)
 from src.db import Base, get_engine, reset_engine, save_report
 from src.llm_client import StructuredLogAnalyzer
 from src.schema import IncidentReport, SeverityLevel, LogAnomaly
@@ -112,6 +116,24 @@ def test_triage_refuses_a_stream_larger_than_the_byte_limit():
     detail = response.json()["detail"]
     assert "TRIAGE_MAX_LOG_BYTES" in detail
     assert f"{settings.TRIAGE_MAX_LOG_BYTES:,}" in detail
+    # The limit also speaks tokens, on the same four-characters-per-token basis the
+    # pipeline sizes on, so a caller reading the refusal can line it up with the
+    # window the report card names instead of converting bytes in their head.
+    assert f"{settings.TRIAGE_MAX_LOG_BYTES // CHARS_PER_TOKEN:,} tokens" in detail
+
+
+def test_context_window_endpoint_reports_the_window_and_the_byte_limit():
+    """The paste estimate line reads both numbers from one place, so the client never
+    carries a copy of a fact the server knows: the window the active backend sizes
+    against, and the ingest limit that refuses a stream before analysis. Mock mode
+    answers with no window rather than inventing one."""
+    response = client.get("/api/v1/context-window")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == SOURCE_NOT_APPLICABLE
+    assert body["tokens"] is None
+    assert body["byte_limit"] == settings.TRIAGE_MAX_LOG_BYTES
 
 
 def test_triage_reports_the_window_it_sized_the_request_against():
@@ -140,6 +162,23 @@ def test_mode_endpoint_reports_active_backend():
     response = client.get("/api/v1/mode")
     assert response.status_code == 200
     assert response.json()["mode"] in {"mock", "ollama", "openai"}
+
+
+def test_context_window_follows_the_backend_and_the_switch_retires_the_cache():
+    """The window belongs to the backend: switching to ollama must make the estimate
+    line's next read ask for the ollama window instead of keeping the cached mock
+    answer. With no host running, the assumed default and its reason are the honest
+    answer, and the byte limit rides along unchanged."""
+    original = restore_backend()
+    try:
+        switched = client.post("/api/v1/mode?mode=ollama&model=llama3.2")
+        assert switched.status_code == 200
+        body = client.get("/api/v1/context-window").json()
+        assert body["source"] == SOURCE_ASSUMED_DEFAULT
+        assert body["tokens"] == settings.TRIAGE_ASSUMED_CONTEXT_TOKENS
+        assert body["byte_limit"] == settings.TRIAGE_MAX_LOG_BYTES
+    finally:
+        routes.engine.analyzer = original
 
 
 def test_mode_switch_to_mock_is_process_local():
