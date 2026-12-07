@@ -29,7 +29,7 @@ A four-second loop of the same surface, recorded from a running server by
 `scripts/capture_demo_gif.py`: a sample burst loaded, the payload analyzed, the report
 card arrived.
 
-![Dashboard demo loop](docs/images/dashboard-demo-v1.10.0.gif)
+![Dashboard demo loop](docs/images/dashboard-demo-v1.11.0.gif)
 
 ## Dashboard
 
