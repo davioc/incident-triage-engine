@@ -222,6 +222,4 @@ def full_prompt_estimate(
     returns is the window a reader would have to hold to lose no line - an estimate,
     labelled as one, rather than a wish.
     """
-    return base_tokens + reserve_tokens + sum(
-        estimate_tokens(line) for line in lines
-    )
+    return base_tokens + reserve_tokens + sum(estimate_tokens(line) for line in lines)

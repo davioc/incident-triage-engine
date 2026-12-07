@@ -1807,7 +1807,7 @@ def render_storage_status_html(payload: Dict[str, Any]) -> str:
             tag_classes = BADGE_CLASSES if model else MODE_TAG_CLASSES
             tag = (
                 '<span class="px-1.5 py-0.5 rounded text-[10px] font-medium '
-                f"shrink-0 {tag_classes}\">{_esc(model or str(mode).upper())}"
+                f'shrink-0 {tag_classes}">{_esc(model or str(mode).upper())}'
                 "</span>"
             )
         origin_parts = []
