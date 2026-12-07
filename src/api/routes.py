@@ -1690,7 +1690,10 @@ def _truncation_hint(meta: Dict[str, Any]) -> str:
     had made. The budget and the ceiling are both in the metadata, so the card names
     the one that stopped this prompt and the target that would have let every error
     line through: the line ceiling when it bound, and the window - with a token target
-    estimated from the real characters of the full error set - when it did. Mock mode
+    estimated from the real characters of the full error set - when it did. The window
+    sentence names both knobs that move it, the host's own context length and this
+    process's override, because the reader holding the model is not always the one
+    reading this process's env. Mock mode
     has no window, so nothing bound and nothing is said. The sentence wears the same
     amber as the loss flags it explains, so the advice and the loss read as one
     warning cluster instead of a neutral footnote under an amber stat.
@@ -1714,19 +1717,32 @@ def _truncation_hint(meta: Dict[str, Any]) -> str:
             f"{_esc(analyzed)} and every error line fits.</p>"
         )
 
-    if meta.get("context_window_source") == SOURCE_HOST_ALLOCATION:
-        knob = '<span class="font-mono">OLLAMA_CONTEXT_LENGTH</span> on the Ollama host'
-    else:
-        # An override and an assumed default are both numbers this process was told
-        # or chose, so the setting that changes them lives here, not on the host.
-        knob = '<span class="font-mono">TRIAGE_MODEL_CONTEXT_TOKENS</span>'
-
     full = meta.get("full_context_tokens_estimate")
     target = f" to at least {_esc(_tokens(full))}" if full else ""
+
+    if meta.get("context_window_source") == SOURCE_HOST_ALLOCATION:
+        # The window is a fact the host reported, so the knob that moves it lives on
+        # the host: num_ctx on Ollama, or the environment the host reads where that
+        # is the configured knob. Naming this process's override would send the
+        # reader to a number the host never sees.
+        return (
+            f'<p class="text-xs {AMBER_FLAG_CLASSES}">The {_esc(_tokens(tokens))}-token '
+            f"window the host reports stopped the prompt at {_esc(sent)} lines; give the "
+            "model more room — raise its context length on the host (num_ctx on Ollama, "
+            'or <span class="font-mono">OLLAMA_CONTEXT_LENGTH</span> where that is the '
+            f"host’s knob){target} and every error line fits.</p>"
+        )
+
+    # An override and an assumed default are both numbers this process was told or
+    # chose, so the setting that changes them lives here; the host's own window is
+    # named too, because a reader whose model is configured on the host is the one
+    # most likely to find the right knob there.
     return (
         f'<p class="text-xs {AMBER_FLAG_CLASSES}">The {_esc(_tokens(tokens))}-token '
-        f"window stopped the prompt at {_esc(sent)} lines; raise {knob}{target} and "
-        "every error line fits.</p>"
+        f"window stopped the prompt at {_esc(sent)} lines; give the model more room — "
+        "raise its context length on the host (num_ctx on Ollama) or set "
+        '<span class="font-mono">TRIAGE_MODEL_CONTEXT_TOKENS</span>'
+        f"{target}, and every error line fits.</p>"
     )
 
 
@@ -2083,6 +2099,41 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
             f"{provenance}</p>"
         )
 
+    # The summary paragraph carries the answering endpoint's own sentences. The
+    # reduction passes' summaries and the leftover digest ride in metadata and
+    # render as their own inset block under the summary, so the stream's whole
+    # account stays visible without turning the summary into a wall of cluster
+    # lines.
+    reduction_note = ""
+    chunk_summaries = meta.get("chunk_summaries") or []
+    leftover_digest = meta.get("leftover_digest") or ""
+    if chunk_summaries or leftover_digest:
+        parts = []
+        if chunk_summaries:
+            passes = "".join(
+                f'<p class="text-xs {TEXT_BODY_CLASSES} mt-1">{_esc(s)}</p>'
+                for s in chunk_summaries
+            )
+            parts.append(
+                f'<div><span class="{TEXT_EYEBROW_CLASSES}">What the summary passes '
+                f"said:</span>{passes}</div>"
+            )
+        if leftover_digest:
+            digest_lines = "".join(
+                f'<p class="text-[10px] {TEXT_META_CLASSES} font-mono break-all">'
+                f"{_esc(line)}</p>"
+                for line in leftover_digest.splitlines()
+            )
+            parts.append(
+                f'<div><span class="{TEXT_EYEBROW_CLASSES}">Leftover digest:</span>'
+                f"{digest_lines}</div>"
+            )
+        reduction_note = (
+            f'<div class="rounded-lg px-3 py-2 space-y-2 {GLASS_INSET_CLASSES}">'
+            + "".join(parts)
+            + "</div>"
+        )
+
     # What stage 1 read, how much of it reached the model, and what the request was
     # sized against, as a card: the largest chip is cut to whatever fits the context
     # the answering endpoint holds, so a report over that stream states which lines
@@ -2107,6 +2158,7 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
         <p class="text-sm leading-relaxed {TEXT_BODY_CLASSES}">{summary}</p>
         {degraded_note}
         {provenance_note}
+        {reduction_note}
 
         <div class="grid grid-cols-2 gap-4 text-xs py-2 border-y {GLASS_RULE_CLASSES}">
             <div>

@@ -673,6 +673,9 @@ def test_report_says_what_the_pipeline_read():
     assert "to at least 5,230" in fragment
     assert "every error line fits" in fragment
     assert "TRIAGE_MAX_CONTEXT_LINES" not in fragment
+    # The window sentence names the host's own knob in plain words, so the reader
+    # holding the model finds it without knowing this process's env.
+    assert "num_ctx on Ollama" in fragment
 
 
 def test_an_assumed_allocation_is_reported_as_an_assumption():
@@ -705,6 +708,67 @@ def test_an_assumed_allocation_is_reported_as_an_assumption():
     assert "TRIAGE_MODEL_CONTEXT_TOKENS" in fragment
     assert "to at least 4,100" in fragment
     assert "OLLAMA_CONTEXT_LENGTH" not in fragment
+    # The host's knob is named too: the override here is this process's number, but
+    # the model's window is the host's to widen.
+    assert "num_ctx on Ollama" in fragment
+
+
+def test_the_digest_and_pass_summaries_render_as_their_own_block():
+    """The summary paragraph stays the answering endpoint's own sentences. The
+    reduction passes' summaries and the leftover digest ride in metadata and render
+    as their own inset block under the summary, so the stream's whole account stays
+    visible without the summary reading as a wall of cluster lines."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "summary": "Checkout latency rose with pool exhaustion.",
+            "metadata": {
+                "total_logs_ingested": 250,
+                "error_logs_analyzed": 86,
+                "context_lines_sent": 63,
+                "error_lines_beyond_context": 23,
+                "chunk_summaries": ["Pass one covered the first 23 leftover lines."],
+                "leftover_digest": (
+                    "checkout | 6 lines | 2026-11-28 09:12 | pool exhausted"
+                ),
+                "context_window_tokens": 4096,
+                "context_window_source": SOURCE_ASSUMED_DEFAULT,
+                "prompt_tokens_estimate": 4073,
+                "context_budget_lines": 63,
+                "context_line_ceiling": 250,
+                "full_context_tokens_estimate": 4934,
+            },
+        }
+    )
+
+    assert "Checkout latency rose with pool exhaustion." in fragment
+    assert "What the summary passes said:" in fragment
+    assert "Pass one covered the first 23 leftover lines." in fragment
+    assert "Leftover digest:" in fragment
+    assert "checkout | 6 lines | 2026-11-28 09:12 | pool exhausted" in fragment
+    # The block sits under the summary paragraph, not inside it.
+    assert fragment.index("Checkout latency rose") < fragment.index(
+        "What the summary passes said:"
+    )
+
+
+def test_a_report_without_passes_or_digest_has_no_reduction_block():
+    """A stream that fits the first pass has no passes and no leftover, so the block
+    is absent rather than rendered as an empty inset."""
+    fragment = render_triage_html(
+        {
+            "title": "Pool exhaustion",
+            "summary": "One connection failed and the pool drained.",
+            "metadata": {
+                "total_logs_ingested": 5,
+                "error_logs_analyzed": 4,
+                "context_lines_sent": 4,
+            },
+        }
+    )
+
+    assert "What the summary passes said:" not in fragment
+    assert "Leftover digest:" not in fragment
 
 
 def test_a_line_ceiling_stops_the_prompt_and_names_its_own_target():
