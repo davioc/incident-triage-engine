@@ -237,7 +237,7 @@ def test_a_degraded_summary_pass_is_reported_as_unread():
 
 def test_iso_leftovers_digest_stays_compact():
     """An ISO-stamped stream over the budget digests to failure shapes, not to one
-    line per leftover entry: the digest the report folds in stays short."""
+    line per leftover entry: the digest the report carries stays short."""
     raw = "\n".join(
         "2026-11-28T09:12:%02d.000Z [ERROR] status=503 latency=900ms "
         'msg="pgbouncer server pool exhausted"' % i
@@ -247,8 +247,7 @@ def test_iso_leftovers_digest_stays_compact():
     engine = IncidentTriageEngine(analyzer=analyzer, max_context_lines=50)
 
     result = engine.process_raw_logs(raw)
-    summary = result["incident_report"]["summary"]
-    digest = summary.split("Leftover digest:")[-1]
+    digest = result["metadata"]["leftover_digest"]
     # One cluster for the repeated shape: a single digest line, not eight.
     assert digest.count("\n") <= 1
 
@@ -272,9 +271,11 @@ def test_leftover_beyond_the_chunk_cap_counts_as_unread():
     assert meta["lines_unread"] > meta["context_lines_sent"]
 
 
-def test_provenance_says_summary_when_summaries_folded():
+def test_provenance_says_summary_when_passes_run():
     """The report names whether its rows came from lines read directly or summary
-    coverage, so a reader can tell which rows were summarized."""
+    coverage, so a reader can tell which rows were summarized. The passes' own
+    summaries and the leftover digest ride in metadata, and the summary stays the
+    answering endpoint's own sentences instead of a folded wall of cluster lines."""
     raw = "\n".join(
         "2026-11-28T09:12:%02d.000Z [ERROR] status=503 latency=900ms "
         'msg="pgbouncer server pool exhausted"' % i
@@ -285,10 +286,15 @@ def test_provenance_says_summary_when_summaries_folded():
 
     result = engine.process_raw_logs(raw)
     meta = result["metadata"]
+    summary = result["incident_report"]["summary"]
 
-    # Chunk summaries and the leftover digest folded into the summary.
     assert meta["anomaly_provenance"] == "summary"
-    assert "Summary passes reviewed" in result["incident_report"]["summary"]
+    # The passes and the digest are carried apart from the summary, not folded in.
+    assert meta["chunk_summaries"]
+    assert meta["leftover_digest"]
+    assert "Summary passes reviewed" not in summary
+    assert "Leftover digest" not in summary
+    assert summary == _report().summary
 
 
 def test_provenance_says_direct_when_nothing_folded():
