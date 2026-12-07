@@ -324,16 +324,11 @@ class IncidentTriageEngine:
 
         lines_unread += unread_beyond_chunks
 
-        # Fold the chunk summaries and the leftover digest into the report the
-        # dashboard shows, so the report describes the whole stream and says how
-        # much of it came from a summary rather than a line read directly.
-        folded_summary = report.summary
-        if chunk_summaries:
-            folded_summary += "\n\nSummary passes reviewed:\n"
-            folded_summary += "\n".join(chunk_summaries)
-        if digest:
-            folded_summary += "\n\nLeftover digest:\n" + digest
-        report = report.model_copy(update={"summary": folded_summary})
+        # The chunk summaries and the leftover digest ride in metadata, not folded
+        # into the summary: the summary stays the answering endpoint's own
+        # sentences, and the dashboard renders the passes and the digest as their
+        # own block under it, so the stream's whole account stays visible without
+        # turning the summary into a wall of cluster lines.
 
         # A local model can answer with the summary, severity and service list filled
         # and the anomaly array empty. Stage 1 already filtered the failing lines, so
@@ -407,6 +402,10 @@ class IncidentTriageEngine:
                 # lines were summarized or left unread.
                 "chunks_reviewed": summary_passes,
                 "summary_passes_failed": summary_passes_failed,
+                # What the passes said and what the leftover clusters looked like,
+                # carried apart from the summary so the summary stays concise.
+                "chunk_summaries": chunk_summaries,
+                "leftover_digest": digest,
                 "lines_reviewed_total": len(context_lines) + lines_summarized,
                 "lines_summarized": lines_summarized,
                 "lines_unread": lines_unread,
