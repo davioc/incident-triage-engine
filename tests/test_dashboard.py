@@ -874,9 +874,9 @@ def test_the_paste_pane_carries_its_estimate_line():
 
 def test_the_action_row_carries_a_per_run_ceiling_field():
     """The API takes the ceiling per request, so the dashboard exercises it too: the
-    field sits in the action row, a blank value stays out of the request body entirely,
-    and its placeholder names the server's env ceiling so a blank field still says what
-    it defaults to."""
+    field is a labeled pill, a blank value stays out of the request body entirely, and
+    its placeholder names the server's env ceiling so a blank field still says what it
+    defaults to."""
     html = client.get("/").text
 
     assert 'id="context-ceiling"' in html
@@ -887,5 +887,24 @@ def test_the_action_row_carries_a_per_run_ceiling_field():
     # label beside the value, the Serving row's own box and fill, and no browser
     # stepper drawing inside it.
     assert "<span>Ceiling</span>" in html
-    assert 'label for="context-ceiling"' in html
+    assert 'for="context-ceiling"' in html
     assert "#context-ceiling::-webkit-inner-spin-button" in html
+
+
+def test_the_ceiling_pill_seats_in_the_form_top_row_and_listens_for_the_clip_hint():
+    """The pill caps the field it limits: it sits at the form's top-right in flow,
+    beside the payload label, not floating off the pane's shoulder. The report's clip
+    flag drives its amber border — the page reads the attribute the fragment carries
+    and holds the state until the pane changes."""
+    html = client.get("/").text
+
+    assert 'id="ceiling-pill"' in html
+    # In flow at the form's top row: the payload label and the pill share one
+    # justify-between row, and nothing offsets the pill outside its pane.
+    assert "flex items-center justify-between gap-3 mb-1" in html
+    assert "absolute -top-" not in html
+    assert "function setCeilingHint(on)" in html
+    assert '[data-ceiling-clipped="true"]' in html
+    # The hint retires with whatever the pane still held: typing, clearing and a chip
+    # burst all drop the amber border.
+    assert "setCeilingHint(false);" in html

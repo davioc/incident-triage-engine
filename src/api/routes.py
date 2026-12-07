@@ -1762,6 +1762,21 @@ def _render_read_card(meta: Dict[str, Any]) -> str:
     sent = meta.get("context_lines_sent")
     dropped = max(analyzed - sent, 0) if sent is not None else 0
 
+    # The ceiling flag rides on the card as a data attribute rather than as a
+    # sentence: it is a state the dashboard's own script acts on, not a fact a
+    # reader of the report needs. It is true only when the line ceiling was the
+    # constraint that stopped the stream — lines were left behind AND everything
+    # sent reached the ceiling — so a stream the model's own window clipped never
+    # raises it, because raising the ceiling would not have read more lines.
+    beyond = meta.get("error_lines_beyond_context") or 0
+    ceiling_used = meta.get("context_line_ceiling")
+    clipped_by_ceiling = (
+        sent is not None
+        and ceiling_used is not None
+        and beyond > 0
+        and sent == ceiling_used
+    )
+
     stats = [
         _read_stat("Lines read", meta.get("total_logs_ingested")),
         _read_stat("Error lines detected", analyzed),
@@ -1813,8 +1828,10 @@ def _render_read_card(meta: Dict[str, Any]) -> str:
         )
     if hint:
         rows.append(hint)
+    clipped_attr = ' data-ceiling-clipped="true"' if clipped_by_ceiling else ""
     return (
-        f'<div class="rounded-lg px-3 py-2 space-y-1.5 {GLASS_INSET_CLASSES}">'
+        f'<div class="rounded-lg px-3 py-2 space-y-1.5 {GLASS_INSET_CLASSES}"'
+        f"{clipped_attr}>"
         f'<h4 class="text-xs {TEXT_EYEBROW_CLASSES}">Pipeline reads</h4>'
         + "".join(rows)
         + "</div>"

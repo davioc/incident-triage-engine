@@ -360,22 +360,18 @@
                 </div>
 
                 <div class="flex-1 flex flex-col">
-                    <!-- The payload's own row: the label names the pane, and the
-                         per-run ceiling rides beside it as a Serving-pattern pill —
-                         white label, indigo value, the same box and ghost fill, ring
-                         only while focused. It sits here rather than in the action row
-                         below because that row is already pixel-exact at desktop width
-                         (Serving, Analyze and Clear consume all of it) and a labeled
-                         pill there pushes Clear off the pane; beside the label it has
-                         room and still stands over the pane it limits. Blank sends
-                         nothing and the server's env ceiling applies, so the
-                         placeholder names that ceiling and the blank pill still says
-                         what it defaults to. -->
-                    <div class="flex items-center justify-between gap-3">
+                    <!-- The payload's label and the ceiling pill share the form's top
+                         row: the pill caps the field it limits, so it sits at the
+                         form's top-right in flow rather than floating off the pane's
+                         shoulder. Blank sends nothing and the server's env ceiling
+                         applies, so the placeholder names that ceiling; the amber
+                         border state lives in setCeilingHint, below. -->
+                    <div class="flex items-center justify-between gap-3 mb-1">
                         <label for="raw_logs"
                                class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Raw Log Payload</label>
-                        <label for="context-ceiling"
-                               class="h-11 px-4 py-2.5 text-sm rounded-lg flex items-center space-x-2 shrink-0 cursor-text transition-colors bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-900 dark:text-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                        <label id="ceiling-pill"
+                               for="context-ceiling"
+                               class="h-9 px-3 py-1.5 text-xs rounded-lg flex items-center space-x-2 shrink-0 cursor-text transition-colors bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-900 dark:text-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
                             <span>Ceiling</span>
                             <input id="context-ceiling"
                                    type="number"
@@ -384,7 +380,7 @@
                                    step="1"
                                    placeholder="{{MAX_CONTEXT_LINES}}"
                                    title="Lines the pipeline reads directly per run, 5 to 500; blank uses the server default"
-                                   class="h-10 w-10 bg-transparent border-0 p-0 font-mono font-semibold text-indigo-600 dark:text-indigo-300 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-0">
+                                   class="h-7 w-10 bg-transparent border-0 p-0 font-mono font-semibold text-xs text-indigo-600 dark:text-indigo-300 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-0">
                         </label>
                     </div>
                     <!-- An input sinks rather than lifts: the dark fill is the darkest
@@ -732,6 +728,9 @@
                     }
                     const html = await response.text();
                     document.getElementById('triage-results').innerHTML = html;
+                    setCeilingHint(
+                        !!document.querySelector('#triage-results [data-ceiling-clipped="true"]')
+                    );
                     // The notice is refreshed here rather than by an htmx:afterRequest
                     // listener: the report arrives by fetch, so no htmx request ends
                     // with the report area being swapped. htmx.ajax is still the call
@@ -757,6 +756,23 @@
             showSpinner(false);
             hideProgress();
             setSubmitDisabled(false);
+        }
+
+        // The ceiling pill's amber state. The report fragment carries
+        // data-ceiling-clipped when the run left error lines behind because the line
+        // ceiling, not the model's window, stopped the stream — raising the ceiling is
+        // the one change that would read more of them. The border holds the state until
+        // the pane changes (typing, clearing, a chip burst), because the hint stays true
+        // for whatever the pane still holds, and a steady border is calmer than a flash.
+        function setCeilingHint(on) {
+            const pill = document.getElementById('ceiling-pill');
+            if (!pill) {
+                return;
+            }
+            pill.classList.toggle('border-amber-500/70', on);
+            pill.classList.toggle('dark:border-amber-400/70', on);
+            pill.classList.toggle('border-slate-900/10', !on);
+            pill.classList.toggle('dark:border-white/15', !on);
         }
 
         // The stored-reports notice replaces itself on every refresh, so the clear
@@ -988,7 +1004,9 @@
         function fillSamplePane() {
             // One fetch for both chip groups: the size always travels, and the shape
             // travels only when it is not the generic burst, so the endpoint's own
-            // defaults stay untouched for size-only requests.
+            // defaults stay untouched for size-only requests. A new burst replaces what
+            // the pane holds, so any clip hint about the old stream retires with it.
+            setCeilingHint(false);
             const pane = document.getElementById('raw_logs');
             const params = new URLSearchParams({ size: sampleSize });
             if (sampleShape !== 'generic') {
@@ -1027,11 +1045,13 @@
             document.getElementById('raw_logs').value = '';
             hideSampleNotice();
             updatePasteEstimate();
+            setCeilingHint(false);
         }
 
         document.getElementById('raw_logs').addEventListener('input', () => {
             hideSampleNotice();
             updatePasteEstimate();
+            setCeilingHint(false);
         });
 
         // The estimate line answers one question before any run: how big is what is in
@@ -1112,6 +1132,7 @@
         });
 
         refreshPasteWindow();
+
 
         // The script sits at the end of the body, so the track and its pressed segment
         // already exist here: place the indicator under Medium on first paint instead of

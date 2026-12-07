@@ -205,6 +205,28 @@ def test_report_endpoint_serves_the_fragment_of_a_done_job():
     assert incident_id in response.text
 
 
+def test_report_fragment_flags_when_the_ceiling_stopped_the_stream():
+    """The dashboard's ceiling pill lights amber only when the line ceiling was the
+    constraint that left error lines unread, so the fragment carries that state as a
+    data attribute: present when lines were left behind and everything sent reached the
+    ceiling, absent when the stream fit inside what the run read."""
+    burst = "\n".join(
+        f"2026-09-04 18:00:{i:02d} [ERROR] 502 100ms - gateway error burst {i}"
+        for i in range(12)
+    )
+    clipped_job = client.post(
+        "/api/v1/triage/jobs", json={"raw_logs": burst, "max_context_lines": 5}
+    ).json()["job_id"]
+    clipped = client.get(f"/api/v1/triage/jobs/{clipped_job}/report").text
+    assert 'data-ceiling-clipped="true"' in clipped
+
+    fits_job = client.post("/api/v1/triage/jobs", json={"raw_logs": burst}).json()[
+        "job_id"
+    ]
+    fits = client.get(f"/api/v1/triage/jobs/{fits_job}/report").text
+    assert "data-ceiling-clipped" not in fits
+
+
 def test_report_endpoint_conflicts_while_a_job_is_running():
     job = registry.create("Mock mode")
     response = client.get(f"/api/v1/triage/jobs/{job['id']}/report")
