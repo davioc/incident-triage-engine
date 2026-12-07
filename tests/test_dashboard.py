@@ -231,7 +231,9 @@ def test_a_loaded_sample_offers_the_pane_back():
     fill = html.split("function fillSamplePane")[1]
     assert "showSampleNotice()" in fill
     assert "hideSampleNotice()" in fill
-    assert "addEventListener('input', hideSampleNotice)" in html
+    assert re.search(
+        r"addEventListener\('input', \(\) => \{\s*hideSampleNotice\(\);", html
+    )
     assert 'onclick="clearPane()"' in html
 
 
@@ -854,3 +856,17 @@ def test_rows_the_model_wrote_need_no_provenance_note():
 
     assert "not the model" not in fragment
     assert "Analysis: mock" in fragment
+
+
+def test_the_paste_pane_carries_its_estimate_line():
+    """The pane answers how big it is before any run: the line is in the served page,
+    hidden until the pane has content, and it reads the window and the byte limit from
+    the endpoint rather than carrying a copy of either."""
+    html = client.get("/").text
+
+    assert 'id="paste-estimate"' in html
+    assert (
+        'class="hidden px-1 text-[11px] leading-relaxed text-slate-500'
+        ' dark:text-slate-400"' in html
+    )
+    assert "/api/v1/context-window" in html

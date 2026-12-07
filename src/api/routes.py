@@ -22,10 +22,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.cancellation import CancelToken, TriageCancelled
 from src.config import settings
 from src.context_budget import (
+    CHARS_PER_TOKEN,
     SOURCE_ASSUMED_DEFAULT,
     SOURCE_HOST_ALLOCATION,
     SOURCE_NOT_APPLICABLE,
     SOURCE_OVERRIDE,
+    ContextWindow,
 )
 from src.db import (
     clear_reports,
@@ -309,6 +311,37 @@ def _model_warning_for(mode: str, model: Optional[str]) -> Optional[str]:
     return None
 
 
+# The window probe rides along with the backend, not with every page load: the paste
+# estimate line fetches its endpoint once per load and the cached window answers every
+# load until the backend changes, so a reload never pays the probe timeout. The switch
+# clears the key, the same way it refreshes the stored warning.
+_window_state: Dict[str, Any] = {"key": None, "window": None}
+
+
+def _current_window() -> ContextWindow:
+    """The window the active analyzer would size against right now, cached per backend.
+
+    A backend that cannot be built (openai without a key) still answers: the estimate
+    line needs a number to talk about, and the assumed default with the failure as its
+    detail is the honest one.
+    """
+    try:
+        analyzer = engine._get_analyzer()
+    except ValueError as exc:
+        return ContextWindow(
+            tokens=settings.TRIAGE_ASSUMED_CONTEXT_TOKENS,
+            source=SOURCE_ASSUMED_DEFAULT,
+            detail=str(exc),
+        )
+    key = (getattr(analyzer, "mode", None), getattr(analyzer, "model", None))
+    if _window_state["key"] == key:
+        return _window_state["window"]
+    window = analyzer.context_window()
+    _window_state["key"] = key
+    _window_state["window"] = window
+    return window
+
+
 def mode_label(state: Dict[str, Any]) -> str:
     """Short label shown on the Serving button, naming the model where one applies."""
     mode = state["mode"]
@@ -373,7 +406,9 @@ async def set_analysis_mode(
     engine.analyzer = analyzer
     state = current_mode_state()
     # The switch succeeded either way; this only tells the operator whether the next
-    # request will actually reach a model.
+    # request will actually reach a model. The window follows the backend, so the
+    # estimate line's cached window is retired here and resolved fresh on its next read.
+    _window_state["key"] = None
     warning = ollama_model_warning(analyzer)
     _warning_state["key"] = (state["mode"], state["model"])
     _warning_state["text"] = warning
@@ -385,6 +420,34 @@ async def set_analysis_mode(
     if request.headers.get("HX-Request") == "true":
         return HTMLResponse(content=render_mode_html(state))
     return JSONResponse(content=state)
+
+
+@router.get(
+    "/api/v1/context-window",
+    summary="Report the context window the active backend sizes against",
+    response_model=None,
+    responses={
+        200: {
+            "description": "The window: tokens, how it was learned, and the byte limit"
+        }
+    },
+)
+async def get_context_window() -> JSONResponse:
+    """The window behind the paste estimate line, plus the ingest byte limit.
+
+    The byte limit travels with the window because both are the two numbers that decide
+    what the pipeline can read: the window bounds what one request carries, the limit
+    bounds what a stream may be at all. The client must not carry a copy of either.
+    """
+    window = _current_window()
+    return JSONResponse(
+        content={
+            "tokens": window.tokens,
+            "source": window.source,
+            "detail": window.detail,
+            "byte_limit": settings.TRIAGE_MAX_LOG_BYTES,
+        }
+    )
 
 
 def _storage_facts() -> Dict[str, Any]:
@@ -734,8 +797,9 @@ def refuse_oversized_stream(raw_logs: str) -> None:
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(
                 f"Log stream is {size:,} bytes, over the TRIAGE_MAX_LOG_BYTES limit of "
-                f"{byte_limit:,} bytes. Send a narrower window of lines; the pipeline does "
-                "not analyze a clipped stream."
+                f"{byte_limit:,} bytes (about {byte_limit // CHARS_PER_TOKEN:,} tokens at "
+                f"{CHARS_PER_TOKEN} characters per token). Send a narrower window of "
+                "lines; the pipeline does not analyze a clipped stream."
             ),
         )
 

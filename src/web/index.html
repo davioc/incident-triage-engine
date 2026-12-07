@@ -353,7 +353,16 @@
                               minlength="10"
                               placeholder="Place unstructured log lines here..."
                               class="w-full flex-1 min-h-[240px] lg:min-h-[350px] p-4 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-none leading-relaxed transition-colors glass-scroll"></textarea>
-                </div>              
+                </div>
+
+                <!-- The estimate line: the pane's way of saying how big it is before
+                     anything is analyzed. Tokens on the pipeline's own four-characters-
+                     per-token basis, against the window /api/v1/context-window reports
+                     for the active backend; amber once the stream is over the window or
+                     over the byte limit, the two numbers that decide what the pipeline
+                     can actually read. Hidden while the pane is empty. -->
+                <p id="paste-estimate"
+                   class="hidden px-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400"></p>
             
                 <!-- Action row: the backend control, the submit button and the reset. All
                      three are pinned to one height so a wrapped backend label does not
@@ -941,11 +950,13 @@
                             console.warn('Sample request failed:', body.error);
                             pane.value = '';
                             hideSampleNotice();
+                            updatePasteEstimate();
                         });
                     }
                     return response.text().then((text) => {
                         pane.value = text;
                         showSampleNotice();
+                        updatePasteEstimate();
                     });
                 });
         }
@@ -964,9 +975,92 @@
         function clearPane() {
             document.getElementById('raw_logs').value = '';
             hideSampleNotice();
+            updatePasteEstimate();
         }
 
-        document.getElementById('raw_logs').addEventListener('input', hideSampleNotice);
+        document.getElementById('raw_logs').addEventListener('input', () => {
+            hideSampleNotice();
+            updatePasteEstimate();
+        });
+
+        // The estimate line answers one question before any run: how big is what is in
+        // the pane, against the window this process is actually sizing against? The
+        // window and the byte limit come from /api/v1/context-window, fetched once per
+        // load and refetched after a backend switch, because both follow the backend.
+        // The server caches the window per backend, so reloads never probe the host.
+        let pasteWindowState = null;
+
+        function updatePasteEstimate() {
+            const line = document.getElementById('paste-estimate');
+            const pane = document.getElementById('raw_logs');
+            const text = pane.value;
+            if (!line) {
+                return;
+            }
+            if (!text.trim()) {
+                line.classList.add('hidden');
+                line.textContent = '';
+                return;
+            }
+            const tokens = Math.ceil(text.length / 4);
+            const lines = text.split('\n').length;
+            const bytes = new TextEncoder().encode(text).length;
+            const commas = (value) => value.toLocaleString('en-US');
+            let sentence = 'Paste estimate: about ' + commas(tokens)
+                + ' tokens across ' + commas(lines) + ' lines';
+            let over = false;
+            if (pasteWindowState && pasteWindowState.tokens) {
+                if (tokens > pasteWindowState.tokens) {
+                    over = true;
+                    sentence += ' — over the ' + commas(pasteWindowState.tokens)
+                        + '-token model window; the pipeline reads the first lines '
+                        + 'directly and summarizes the rest in passes.';
+                } else {
+                    sentence += ' — the model window is '
+                        + commas(pasteWindowState.tokens)
+                        + ' (' + pasteWindowState.source + ').';
+                }
+            } else if (pasteWindowState) {
+                sentence += ' — mock mode, no model window applies.';
+            }
+            if (pasteWindowState && bytes > pasteWindowState.byte_limit) {
+                over = true;
+                sentence += ' Over the ' + commas(pasteWindowState.byte_limit)
+                    + '-byte ingest limit, which refuses the stream before analysis.';
+            }
+            line.textContent = sentence;
+            line.classList.remove('hidden');
+            line.classList.toggle('text-amber-600', over);
+            line.classList.toggle('dark:text-amber-400', over);
+            line.classList.toggle('text-slate-500', !over);
+            line.classList.toggle('dark:text-slate-400', !over);
+        }
+
+        function refreshPasteWindow() {
+            fetch('/api/v1/context-window')
+                .then((response) => (response.ok ? response.json() : null))
+                .then((body) => {
+                    if (body) {
+                        pasteWindowState = body;
+                    }
+                    updatePasteEstimate();
+                })
+                .catch(() => {
+                    // Without a window the line still reports the paste's own size.
+                    updatePasteEstimate();
+                });
+        }
+
+        document.body.addEventListener('htmx:afterRequest', (event) => {
+            // A backend switch changes the window, so the line must follow it.
+            const path = event.detail && event.detail.requestConfig
+                && event.detail.requestConfig.path;
+            if (path && path.indexOf('/api/v1/mode') === 0) {
+                refreshPasteWindow();
+            }
+        });
+
+        refreshPasteWindow();
 
         // The script sits at the end of the body, so the track and its pressed segment
         // already exist here: place the indicator under Medium on first paint instead of
