@@ -4,6 +4,36 @@ One section per release, newest first. Each says what changed for someone using 
 service, grouped as Feature, Fix and Breaking change. Anything with no user-visible
 effect is left out rather than padded.
 
+## 1.11.0 — December 7, 2026
+
+- **Feature:** the dashboard says what a run read. A read-note card under every report names
+  the lines ingested, the error lines found, how many reached the model, the token allocation
+  the request was sized against — said as a fact from the host or an assumption, never one
+  pretending to be the other — and how many summary passes reviewed the leftover; stored rows
+  carry their tags.
+- **Feature:** a run can be sized per request. The analyze form carries a ceiling pill beside
+  the sample size: blank uses the server default, a filled value overrides the line ceiling for
+  that run, 5 to 500. When the ceiling clips a run the report names the knob to raise — the
+  ceiling or the model window — with the exact count at which every error line fits.
+- **Feature:** pasted payloads estimate their size against the model window before the run, so
+  an oversized paste reads as a warning instead of a clipped report.
+- **Feature:** the pipeline has an offline harness: `evals/run_evals.py` scores retrieval and
+  report fidelity without a live model, so a change can be judged on saved streams without
+  API credits.
+- **Feature:** stored reports are bounded and clearable. The store caps at
+  `STORED_REPORT_LIMIT`, the dashboard offers a two-click quick-clear, and
+  `DELETE /api/v1/reports` empties it from the API.
+- **Feature:** mock mode judges escalation from its own severity evidence — HIGH escalates,
+  MEDIUM does not — so a mock run no longer always reads as an incident.
+- **Feature:** the bug form requires a severity and the repo carries sev-1 through sev-4
+  labels, so a filed bug arrives triaged.
+- **Fix:** the report summary stays the answering endpoint's own sentences. The summary passes
+  and the leftover digest that once folded into it now render as their own block under the
+  summary, so a large stream reads as a few sentences plus a compact digest instead of a wall
+  of cluster lines.
+
+Screenshot: `docs/images/dashboard-ui-ver1.11.0.png`
+
 ## 1.10.0 — December 6, 2026
 
 - **Feature:** the service can answer "did the event arrive?" from the app itself.
