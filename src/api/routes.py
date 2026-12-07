@@ -567,6 +567,9 @@ def page_context(host: str = "") -> Dict[str, str]:
         "ADDRESS": _esc(payload["server"]["address"] or "unknown"),
         "GITHUB_SECRET": _configured_note(sources.get("github")),
         "LINEAR_SECRET": _configured_note(sources.get("linear")),
+        # The per-run ceiling field names the server default in its placeholder, so a
+        # blank field still says what it defaults to without a copy on the client.
+        "MAX_CONTEXT_LINES": str(settings.TRIAGE_MAX_CONTEXT_LINES),
     }
 
 
