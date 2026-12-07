@@ -883,3 +883,9 @@ def test_the_action_row_carries_a_per_run_ceiling_field():
     assert f'placeholder="{settings.TRIAGE_MAX_CONTEXT_LINES}"' in html
     assert "ceiling ? Number(ceiling) : null" in html
     assert "payload.max_context_lines = ceiling" in html
+    # The pill reads as part of the row rather than a stray form field: a visible
+    # label beside the value, the Serving row's own box and fill, and no browser
+    # stepper drawing inside it.
+    assert "<span>Ceiling</span>" in html
+    assert 'label for="context-ceiling"' in html
+    assert "#context-ceiling::-webkit-inner-spin-button" in html

@@ -165,6 +165,24 @@
            current view is stated once by `aria-current="page"`, which the server sets
            from the route it served, so the markup holds one pill definition instead of a
            swapped class set and only the color changes. */
+        /* The ceiling pill is the one control on the row you type into, and the
+           browser's number stepper draws as a bright white rectangle beside the dark
+           glass fill — the loudest pixel on the page sitting inside the quietest row.
+           The value still moves by typing and by the arrow keys, which is the
+           affordance the Serving row's caret already asks for, so the spin buttons are
+           declared away rather than restyled. */
+        #context-ceiling::-webkit-inner-spin-button,
+        #context-ceiling::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        /* Firefox alone: `-moz-appearance` exists nowhere else, and without it Firefox
+           keeps its own stepper inside the pill. */
+        #context-ceiling {
+            -moz-appearance: textfield;
+        }
+
         {{NAV_ACTIVE_CSS}}
     </style>
 </head>
@@ -342,7 +360,33 @@
                 </div>
 
                 <div class="flex-1 flex flex-col">
-                    <label for="raw_logs" class="sr-only">Raw Log Payload</label>
+                    <!-- The payload's own row: the label names the pane, and the
+                         per-run ceiling rides beside it as a Serving-pattern pill —
+                         white label, indigo value, the same box and ghost fill, ring
+                         only while focused. It sits here rather than in the action row
+                         below because that row is already pixel-exact at desktop width
+                         (Serving, Analyze and Clear consume all of it) and a labeled
+                         pill there pushes Clear off the pane; beside the label it has
+                         room and still stands over the pane it limits. Blank sends
+                         nothing and the server's env ceiling applies, so the
+                         placeholder names that ceiling and the blank pill still says
+                         what it defaults to. -->
+                    <div class="flex items-center justify-between gap-3">
+                        <label for="raw_logs"
+                               class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Raw Log Payload</label>
+                        <label for="context-ceiling"
+                               class="h-11 px-4 py-2.5 text-sm rounded-lg flex items-center space-x-2 shrink-0 cursor-text transition-colors bg-slate-900/5 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-900/10 dark:border-white/15 text-slate-900 dark:text-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                            <span>Ceiling</span>
+                            <input id="context-ceiling"
+                                   type="number"
+                                   min="5"
+                                   max="500"
+                                   step="1"
+                                   placeholder="{{MAX_CONTEXT_LINES}}"
+                                   title="Lines the pipeline reads directly per run, 5 to 500; blank uses the server default"
+                                   class="h-10 w-10 bg-transparent border-0 p-0 font-mono font-semibold text-indigo-600 dark:text-indigo-300 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-0">
+                        </label>
+                    </div>
                     <!-- An input sinks rather than lifts: the dark fill is the darkest
                          surface on the page, so it reads as somewhere to type instead of
                          a panel to read. Indigo on focus ties the field to the primary
@@ -364,10 +408,9 @@
                 <p id="paste-estimate"
                    class="hidden px-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400"></p>
             
-                <!-- Action row: the backend control, the per-run ceiling, the submit
-                     button and the reset. All are pinned to one height so a wrapped
-                     backend label does not stretch *Serving* past the controls beside
-                     it. -->
+                <!-- Action row: the backend control, the submit button and the reset.
+                     All are pinned to one height so a wrapped backend label does not
+                     stretch *Serving* past the controls beside it. -->
                 <div id="action-row" class="flex items-center space-x-3 pt-2">
                     <!-- Serving menu: rendered by /api/v1/mode so the markup lives in one
                          place. hx-target="this" is required: HTMX inherits hx-target from
@@ -378,20 +421,6 @@
                          hx-trigger="load"
                          hx-target="this"
                          hx-swap="outerHTML"></div>
-                    <!-- The per-run ceiling: blank sends nothing and the server's env
-                         ceiling applies, so the placeholder names that ceiling and the
-                         blank field still says what it defaults to. The API already
-                         takes this per request; the field only lets the dashboard
-                         exercise it without curl. -->
-                    <label for="context-ceiling" class="sr-only">Max context lines</label>
-                    <input id="context-ceiling"
-                           type="number"
-                           min="5"
-                           max="500"
-                           step="1"
-                           placeholder="{{MAX_CONTEXT_LINES}}"
-                           title="Lines the pipeline reads directly per run, 5 to 500; blank uses the server default"
-                           class="w-16 h-11 shrink-0 px-2 bg-white/80 dark:bg-slate-950/60 border border-slate-900/15 dark:border-white/15 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-colors">
                     <!-- The primary action is a saturated fill, spelled the same as
                         CTA_CLASSES in src/api/routes.py: a translucent button beside
                         translucent panels would leave nothing to press. -->
