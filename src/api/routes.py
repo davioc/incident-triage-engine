@@ -427,7 +427,9 @@ async def set_analysis_mode(
     summary="Report the context window the active backend sizes against",
     response_model=None,
     responses={
-        200: {"description": "The window: tokens, how it was learned, and the byte limit"}
+        200: {
+            "description": "The window: tokens, how it was learned, and the byte limit"
+        }
     },
 )
 async def get_context_window() -> JSONResponse:
