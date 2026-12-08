@@ -1,0 +1,24 @@
+# Render blueprint for the public demo instance.
+#
+# Free-tier web service running the existing Dockerfile. TRIAGE_MODE stays mock so
+# the public instance never burns a provider key; the rate-limit env vars mirror
+# the in-code defaults so an operator can tune them without a rebuild. Storage is
+# left at the in-code default (disabled) so the free instance needs no database;
+# docs/deploy.md covers pointing DATABASE_URL at a managed Postgres when report
+# persistence is wanted.
+services:
+  - type: web
+    name: incident-triage-engine
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: TRIAGE_MODE
+        value: mock
+      - key: TRIAGE_RATE_LIMIT_PER_WINDOW
+        value: "30"
+      - key: TRIAGE_RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: LOG_FORMAT
+        value: json
