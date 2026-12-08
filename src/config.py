@@ -90,6 +90,13 @@ class Settings(BaseSettings):
     # degrades instead of hanging the run.
     TRIAGE_INFERENCE_TIMEOUT: float = 120.0
 
+    # Per-IP admission cap for the ingest endpoints on a public instance. The demo
+    # deployment is open by design (see docs/deploy.md), so this cap is what keeps
+    # one browser tab from queueing unlimited background jobs. Thirty runs a minute
+    # is generous for a human and cheap for the pipeline.
+    TRIAGE_RATE_LIMIT_PER_WINDOW: int = 30
+    TRIAGE_RATE_LIMIT_WINDOW_SECONDS: int = 60
+
     # Engine log lines are JSON objects by default, which is what a container's log
     # viewer filters on. A person watching a terminal can ask for the readable form with
     # TRIAGE_LOG_FORMAT=text; uvicorn keeps its own access lines either way.

@@ -43,6 +43,7 @@ from src.engine import IncidentTriageEngine
 from src.job_registry import registry
 from src.llm_client import StructuredLogAnalyzer
 from src.provider_samples import PROVIDER_SHAPES, build_provider_sample
+from src import rate_limit
 from src.sample_logs import SIZES, sample_text
 from src.schema import IncidentReport, SeverityLevel
 from src.telemetry import elapsed_ms
@@ -890,6 +891,25 @@ def record_results(
     return metadata
 
 
+def admit_request(request: Request) -> None:
+    """Refuse an over-cap caller with 429 before any work happens.
+
+    The public instance is open by design (see docs/deploy.md), so the per-IP
+    admission cap is the thing that keeps one tab from queueing unlimited jobs.
+    The check sits ahead of payload validation: a refused caller should not even
+    spend parse time, and a refused caller never creates a job.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    if not rate_limit.allow(client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "Too many triage requests from this address; "
+                "wait for the rate-limit window to clear."
+            ),
+        )
+
+
 @router.post(
     "/api/v1/triage",
     summary="Ingest raw logs and generate a structured triage report",
@@ -898,6 +918,7 @@ def record_results(
         200: {
             "description": "JSON TriageResponse, or an HTML fragment for HTMX requests"
         },
+        429: {"description": "Per-IP rate-limit window is full"},
         502: {"description": "Analyzer output failed IncidentReport schema validation"},
     },
 )
@@ -910,6 +931,7 @@ async def triage_logs(
     schema-validated IncidentReport from the analyzer, and return either JSON (API and
     webhooks) or an HTMX HTML fragment (dashboard requests).
     """
+    admit_request(request)
     if not payload.raw_logs.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1001,9 +1023,11 @@ def run_triage_job(
     responses={
         400: {"description": "raw_logs is empty or whitespace only"},
         413: {"description": "Log stream is over the TRIAGE_MAX_LOG_BYTES limit"},
+        429: {"description": "Per-IP rate-limit window is full"},
     },
 )
 async def create_triage_job(
+    request: Request,
     payload: TriageRequest,
     background: BackgroundTasks,
 ) -> TriageJobAccepted:
@@ -1019,6 +1043,7 @@ async def create_triage_job(
     accepted. The backend named on the job is the one answering at creation time,
     so the record stays honest if the mode is switched mid-run.
     """
+    admit_request(request)
     if not payload.raw_logs.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
