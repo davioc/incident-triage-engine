@@ -2052,9 +2052,22 @@ def render_triage_html(report: Union[Dict[str, Any], IncidentReport]) -> str:
     # only report["degraded_reason"] would leave a degraded analysis looking like a result.
     degraded_reason = get_val(report, "degraded_reason") or meta.get("degraded")
     if degraded_reason:
+        # The one-line cause leads and the raw provider error hides in a details
+        # block: a reader learns what to fix first and can still reach the dump.
+        lead = meta.get("degraded_message") or degraded_reason
+        if not lead.endswith((".", "!")):
+            lead = f"{lead}."
+        detail = ""
+        if meta.get("degraded_message") and degraded_reason != lead:
+            detail = (
+                ' <details class="inline"><summary class="cursor-pointer underline">'
+                "Provider error detail</summary> "
+                f"{_esc(degraded_reason)}</details>"
+            )
         degraded_note = (
             f'<p class="text-xs {AMBER_FLAG_CLASSES} mt-2">Degraded analysis: '
-            f"{_esc(degraded_reason)}. Treat the actions above as heuristic, not LLM-derived.</p>"
+            f"{_esc(lead)} Treat the actions above as heuristic, not LLM-derived."
+            f"{detail}</p>"
         )
 
     # One provenance line: which backend produced this, and whether it was saved. A

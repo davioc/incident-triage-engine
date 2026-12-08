@@ -358,7 +358,7 @@ class IncidentTriageEngine:
             )
 
         # Stage 3: Route and format triage response
-        notification_payload = self.format_notification_payload(report)
+        notification_payload = self.format_notification_payload(report, degraded_reason)
 
         return {
             "incident_report": report.model_dump(),
@@ -418,12 +418,18 @@ class IncidentTriageEngine:
                 "analysis_mode": getattr(analyzer, "mode", None),
                 "model": getattr(analyzer, "model", None),
                 "degraded": degraded_reason,
+                # The cause code and the one-line message travel with the raw reason:
+                # a reader sees what to fix first, and the dump stays reachable.
+                "degraded_cause": getattr(analyzer, "degraded_cause", None),
+                "degraded_message": getattr(analyzer, "degraded_message", None),
                 "runbooks_matched": runbooks_matched,
                 "runbook_warning": runbook_warning,
             },
         }
 
-    def format_notification_payload(self, report: IncidentReport) -> Dict[str, Any]:
+    def format_notification_payload(
+        self, report: IncidentReport, degraded_reason=None
+    ) -> Dict[str, Any]:
         """Format an IncidentReport as a Slack alert payload.
 
         Slack is the only channel implemented; PagerDuty routing is planned with the
@@ -441,6 +447,30 @@ class IncidentTriageEngine:
             [f"• {action}" for action in report.recommended_actions]
         )
 
+        fields = [
+            {
+                "title": "Incident ID",
+                "value": report.incident_id,
+                "short": True,
+            },
+            {
+                "title": "Affected Services",
+                "value": ", ".join(report.affected_services) or "None",
+                "short": True,
+            },
+            {
+                "title": "Recommended Actions",
+                "value": actions_list or "No actions specified.",
+                "short": False,
+            },
+        ]
+        if degraded_reason:
+            # The raw error rides along only when a run degraded, so a healthy
+            # alert never carries it and a degraded one never hides it.
+            fields.append(
+                {"title": "Provider error", "value": degraded_reason, "short": False}
+            )
+
         return {
             "channel": (
                 "#alerts-critical" if report.requires_escalation else "#alerts-info"
@@ -450,23 +480,7 @@ class IncidentTriageEngine:
                     "color": color_map.get(report.severity, "#808080"),
                     "title": f"[{report.severity.value}] {report.title}",
                     "text": report.summary,
-                    "fields": [
-                        {
-                            "title": "Incident ID",
-                            "value": report.incident_id,
-                            "short": True,
-                        },
-                        {
-                            "title": "Affected Services",
-                            "value": ", ".join(report.affected_services) or "None",
-                            "short": True,
-                        },
-                        {
-                            "title": "Recommended Actions",
-                            "value": actions_list or "No actions specified.",
-                            "short": False,
-                        },
-                    ],
+                    "fields": fields,
                     "escalation_triggered": report.requires_escalation,
                 }
             ],

@@ -24,8 +24,10 @@ cannot disagree about what happened, because they come from the same branch logi
 ## Failure policy
 
 A transport or provider problem during analysis is not a failure of the request. The
-engine falls back to heuristics, records the reason in `metadata.degraded`, and the
-dashboard names it in amber. `requires_escalation` is suppressed on a degraded report:
+engine falls back to heuristics, records the raw reason in `metadata.degraded` beside a
+cause code and a one-line message (`degraded_cause`, `degraded_message`), and the
+dashboard names it in amber, leading with the message and hiding the raw error in a
+details block. `requires_escalation` is suppressed on a degraded report:
 a triage that did not reach a model is not evidence that a human should be paged.
 
 A response that does not match the report schema is a failure. Those requests return 502
