@@ -484,6 +484,14 @@ docker compose down -v   # stop and delete the index and the database
 
 </details>
 
+## Deploy your own
+
+A free-tier public instance is a supported shape: `render.yaml` at the repository
+root is a Render blueprint for the same Dockerfile, in mock mode, with the triage
+API open behind a per-IP rate limit (`src/rate_limit.py`, 429 on the excess). The
+full steps, the production rate-limit check, and the upgrade path to a real model
+and managed Postgres live in [docs/deploy.md](docs/deploy.md).
+
 ## Webhook events
 
 Set a signing secret per source. A source with no secret answers `503` rather than
