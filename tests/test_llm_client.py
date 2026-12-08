@@ -286,7 +286,9 @@ def test_rejected_key_points_at_the_key_not_the_endpoint(mock_openai_class):
     )
     mock_openai_class.return_value = mock_client_instance
 
-    analyzer = StructuredLogAnalyzer(mode="openai", model="gpt-4o")
+    analyzer = StructuredLogAnalyzer(
+        api_key="sk-dummy-test-key", mode="openai", model="gpt-4o"
+    )
     report = analyzer.analyze_logs("[ERROR] service=checkout-service upstream timeout")
 
     assert report.requires_escalation is False
