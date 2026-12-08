@@ -26,6 +26,8 @@ def offline_analyzer(report: IncidentReport) -> MagicMock:
     analyzer.mode = "mock"
     analyzer.model = "offline-heuristic"
     analyzer.degraded_reason = None
+    analyzer.degraded_cause = None
+    analyzer.degraded_message = None
     analyzer.context_window.return_value = ContextWindow(
         None,
         SOURCE_NOT_APPLICABLE,
@@ -110,6 +112,37 @@ def test_format_notification_payload_info_level():
 
     assert payload["channel"] == "#alerts-info"
     assert payload["attachments"][0]["escalation_triggered"] is False
+
+
+def test_degraded_run_travels_with_cause_and_message(sample_raw_logs, mock_analyzer):
+    """A degraded run names its cause in metadata so a reader sees what to fix first,
+    and the raw error stays reachable beside it, in the alert and in the record."""
+    mock_analyzer.degraded_reason = (
+        "AuthenticationError: Error code: 401 - invalid_api_key"
+    )
+    mock_analyzer.degraded_cause = "key_rejected"
+    mock_analyzer.degraded_message = (
+        "The provider rejected the API key — check the key in .env."
+    )
+
+    engine = IncidentTriageEngine(analyzer=mock_analyzer)
+    result = engine.process_raw_logs(sample_raw_logs)
+
+    metadata = result["metadata"]
+    assert metadata["degraded"] == mock_analyzer.degraded_reason
+    assert metadata["degraded_cause"] == "key_rejected"
+    assert metadata["degraded_message"].startswith("The provider rejected the API key")
+    fields = result["notification_payload"]["attachments"][0]["fields"]
+    assert any(field["title"] == "Provider error" for field in fields)
+
+
+def test_healthy_run_carries_no_provider_error_field(sample_raw_logs, mock_analyzer):
+    """The raw error field appears only when a run degraded, so a healthy alert never
+    carries it."""
+    engine = IncidentTriageEngine(analyzer=mock_analyzer)
+    result = engine.process_raw_logs(sample_raw_logs)
+    fields = result["notification_payload"]["attachments"][0]["fields"]
+    assert not any(field["title"] == "Provider error" for field in fields)
 
 
 def _report_without_anomalies() -> IncidentReport:

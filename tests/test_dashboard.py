@@ -443,6 +443,26 @@ def test_degraded_note_reads_in_both_themes():
     assert AMBER_FLAG_CLASSES in fragment
 
 
+def test_degraded_note_leads_with_the_cause_and_hides_the_raw_error():
+    """The raw provider error is for debugging, so it hides in a details block: the
+    note leads with the one-line cause a person can act on."""
+    fragment = render_triage_html(
+        {
+            "title": "Heuristic run",
+            "metadata": {
+                "degraded": "AuthenticationError: Error code: 401 - invalid_api_key",
+                "degraded_cause": "key_rejected",
+                "degraded_message": (
+                    "The provider rejected the API key — check the key in .env."
+                ),
+            },
+        }
+    )
+    assert "Degraded analysis: The provider rejected the API key" in fragment
+    assert "Provider error detail" in fragment
+    assert "invalid_api_key" in fragment
+
+
 def test_scroll_surfaces_carry_the_glass_scrollbar_utility():
     """Scrollbars are drawn by the browser, and its default is a grey channel beside a
     translucent fill, a hairline and an indigo chip. Every surface that scrolls names

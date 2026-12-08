@@ -253,7 +253,8 @@ def test_transport_failure_degrades_without_a_model_hint(mock_openai_class):
     report = analyzer.analyze_logs("[ERROR] service=database-service timeout 500")
 
     assert report.requires_escalation is False
-    assert report.summary.startswith("[DEGRADED] LLM unavailable (APIConnectionError")
+    assert report.summary.startswith("[DEGRADED] The provider could not be reached")
+    assert analyzer.degraded_cause == "provider_unreachable"
     assert "ollama pull" not in analyzer.degraded_reason
 
 
@@ -270,6 +271,30 @@ def test_missing_model_404_names_the_fix_in_the_degraded_reason(mock_openai_clas
     assert report.requires_escalation is False
     assert "ollama pull llama3.2" in analyzer.degraded_reason
     assert "http://localhost:11434/v1" in analyzer.degraded_reason
+    assert analyzer.degraded_cause == "model_unavailable"
+    assert report.summary.startswith("[DEGRADED] Model 'llama3.2' is not available at")
+
+
+@patch("src.llm_client.OpenAI")
+def test_rejected_key_points_at_the_key_not_the_endpoint(mock_openai_class):
+    """A 401 is a key problem, so the banner says check the key, not the endpoint."""
+    request = httpx.Request("POST", OLLAMA_URL)
+    response = httpx.Response(status_code=401, request=request)
+    mock_client_instance = MagicMock()
+    mock_client_instance.chat.completions.create.side_effect = APIStatusError(
+        "Error code: 401 - invalid_api_key", response=response, body=None
+    )
+    mock_openai_class.return_value = mock_client_instance
+
+    analyzer = StructuredLogAnalyzer(
+        api_key="sk-dummy-test-key", mode="openai", model="gpt-4o"
+    )
+    report = analyzer.analyze_logs("[ERROR] service=checkout-service upstream timeout")
+
+    assert report.requires_escalation is False
+    assert report.summary.startswith("[DEGRADED] The provider rejected the API key")
+    assert analyzer.degraded_cause == "key_rejected"
+    assert "invalid_api_key" in analyzer.degraded_reason
 
 
 def _report_payload() -> str:

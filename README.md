@@ -177,7 +177,7 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `chunks_reviewed`, `summary_passes_failed`, `lines_reviewed_total`, `lines_summarized`, `lines_unread`, `anomaly_provenance`, `degraded`, `duration_ms`, `storage`. |
+| `POST /api/v1/triage` | Parse, retrieve, analyze, validate. Returns the report plus `metadata`: `context_lines_sent`, `error_lines_beyond_context`, `anomaly_source`, `anomalies_backfilled`, `chunks_reviewed`, `summary_passes_failed`, `lines_reviewed_total`, `lines_summarized`, `lines_unread`, `anomaly_provenance`, `degraded`, `degraded_cause`, `degraded_message`, `duration_ms`, `storage`. |
 | `POST /api/v1/triage/jobs` | Same pipeline as a background job: answers `202` with a job id and poll/report URLs instead of holding the request open. `GET /api/v1/triage/jobs/{id}` reports the current stage, its history, the backend answering, and the result once done; `GET /api/v1/triage/jobs/{id}/report` serves the finished HTML fragment, or `409` while the job runs, was cancelled, or failed. `POST /api/v1/triage/jobs/{id}/cancel` stops a running job, which ends as `cancelled`, never `failed`: nothing erred, the operator chose to stop. |
 | `GET /api/v1/health` | Version, mode, storage state and reason, and the `server` block naming the answering process. `/health` renders the same facts as glass. |
 | `GET /api/v1/ready` | Whether this deployment can serve work now: `ready` plus one check per dependency it can test. Storage disabled still answers `200` with the reason; a database configured but unreachable, or a backend that cannot answer for its mode, is `503`. In Ollama mode the check asks that host for its model list, bounded by a three-second timeout. |
@@ -351,8 +351,11 @@ For OpenAI, set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY`. For Ollama, s
 `TRIAGE_MODE=ollama`, start Ollama locally, and optionally set `OLLAMA_MODEL` and
 `OLLAMA_BASE_URL`. An unknown `TRIAGE_MODE` is a startup error, not a silent fallback.
 A provider that fails at runtime degrades to heuristics: the report is labeled
-`[DEGRADED]`, `metadata.degraded` carries the reason, escalation is suppressed, and the
-dashboard names the backend that answered (e.g. `Analysis: ollama · llama3.2`).
+`[DEGRADED]` and leads with a one-line cause (e.g. the provider rejected the API key),
+`metadata.degraded` carries the raw reason beside `degraded_cause` and
+`degraded_message`, escalation is suppressed, and the dashboard names the cause in amber
+with the raw error behind a details block. It also names the backend that answered
+(e.g. `Analysis: ollama · llama3.2`).
 
 How much of a stream reaches the model is sized from the endpoint that answers, not from
 the window a model card advertises:

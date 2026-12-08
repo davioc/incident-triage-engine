@@ -44,6 +44,47 @@ def _failure_hint(
     return ""
 
 
+def _classify_failure(
+    exc: Exception, mode: str, base_url: Optional[str], model: Optional[str]
+) -> tuple:
+    """Name the cause of a degraded run in one line a person can act on.
+
+    The raw exception text says what happened to the SDK; this says what the reader
+    should check first. The two travel apart on purpose: the line leads the banner and
+    the notification, while the raw error rides in metadata and in the dashboard's
+    details block for whoever has to debug.
+    """
+    status = getattr(exc, "status_code", None)
+    if mode == "ollama" and status == 404:
+        return (
+            "model_unavailable",
+            f"Model '{model}' is not available at {base_url} — pull it on that host "
+            f"(ollama pull {model}) or point OLLAMA_BASE_URL at an Ollama that has it.",
+        )
+    if status == 401:
+        return (
+            "key_rejected",
+            "The provider rejected the API key — check the key in .env "
+            "(OPENAI_API_KEY) or the provider’s key page.",
+        )
+    if status == 404:
+        return (
+            "model_unavailable",
+            f"Model '{model}' is not available for this key or account — check the "
+            "model name in Serving.",
+        )
+    if isinstance(exc, (APIConnectionError, APITimeoutError, OSError)):
+        return (
+            "provider_unreachable",
+            "The provider could not be reached — check the endpoint and the network.",
+        )
+    return (
+        "unknown",
+        "The analysis backend failed in an unexpected way — the provider error "
+        "detail keeps the raw message.",
+    )
+
+
 REPORT_TOOL_NAME = "generate_incident_report"
 
 DEFAULT_ACTIONS = [
@@ -84,6 +125,11 @@ class StructuredLogAnalyzer:
 
         # Reason the most recent analysis degraded to heuristics, if it did.
         self.degraded_reason: Optional[str] = None
+        # The cause code and the one-line message for the banner, the dashboard note
+        # and the notification field. The raw reason above stays for debugging and for
+        # the stored row, so demoting it never loses it.
+        self.degraded_cause: Optional[str] = None
+        self.degraded_message: Optional[str] = None
         # Endpoint actually in use, for the dashboard's Serving menu.
         self.base_url: Optional[str] = None
 
@@ -198,6 +244,8 @@ class StructuredLogAnalyzer:
         team's own remediation docs.
         """
         self.degraded_reason = None
+        self.degraded_cause = None
+        self.degraded_message = None
 
         if self.mode == "mock":
             return self._mock_report(log_batch, runbook_context)
@@ -268,14 +316,19 @@ class StructuredLogAnalyzer:
             hint = _failure_hint(exc, self.mode, self.base_url, self.model)
             if hint:
                 reason = f"{reason} | {hint}"
+            cause, message = _classify_failure(
+                exc, self.mode, self.base_url, self.model
+            )
             logger.warning(
                 "LLM call failed (%s). Falling back to local heuristic analysis.",
                 reason,
             )
             report = self._mock_report(log_batch, runbook_context)
-            report.summary = f"[DEGRADED] LLM unavailable ({reason}). {report.summary}"
+            report.summary = f"[DEGRADED] {message} {report.summary}"
             report.requires_escalation = False
             self.degraded_reason = reason
+            self.degraded_cause = cause
+            self.degraded_message = message
             return report
 
         # The model answered; parse and validate its report payload.
