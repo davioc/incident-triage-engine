@@ -142,7 +142,9 @@ def attach_request_logging(app: FastAPI) -> None:
 
     The line is written for a failure too, because a slow 500 is the request an operator
     most needs to find. A caller that supplied ``X-Request-ID`` keeps its own, so an id
-    from a tracker or a proxy still matches the log line.
+    from a tracker or a proxy still matches the log line. Each line also records the
+    socket peer and the ``X-Forwarded-For`` header as received, so the proxy chain in
+    front of the container can be read from the logs instead of inferred.
     """
 
     @app.middleware("http")
@@ -159,6 +161,8 @@ def attach_request_logging(app: FastAPI) -> None:
                     "request_id": rid,
                     "method": request.method,
                     "path": request.url.path,
+                    "socket_ip": request.client.host if request.client else None,
+                    "x_forwarded_for": request.headers.get("x-forwarded-for"),
                     "duration_ms": elapsed_ms(started),
                 },
             )
@@ -172,6 +176,8 @@ def attach_request_logging(app: FastAPI) -> None:
                 "method": request.method,
                 "path": request.url.path,
                 "status": response.status_code,
+                "socket_ip": request.client.host if request.client else None,
+                "x_forwarded_for": request.headers.get("x-forwarded-for"),
                 "duration_ms": elapsed_ms(started),
             },
         )
