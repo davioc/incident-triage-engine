@@ -50,12 +50,13 @@ def test_served_jobs_endpoint_refuses_with_429(monkeypatch):
     assert "rate-limit" in refused.json()["detail"]
 
 
-def test_forwarded_rightmost_entry_keys_the_window(monkeypatch):
+def test_forwarded_first_entry_keys_the_window(monkeypatch):
     """A rotating proxy pool must not split one caller across windows.
 
-    Render dials the container from a pool of proxy nodes, so the socket
-    address changes per connection; the window has to key on the address the
-    proxy appended to X-Forwarded-For instead, or the cap never bites.
+    Render dials the container from a pool of proxy nodes and writes the real
+    client IP as the first X-Forwarded-For entry, appending its own hops after
+    it; the window has to key on that first entry, or one caller's connections
+    spread across proxy addresses and the cap never bites.
     """
     monkeypatch.setattr(settings, "TRIAGE_RATE_LIMIT_PER_WINDOW", 1)
     body = {"raw_logs": "[ERROR] service=checkout-service upstream timeout"}
@@ -65,14 +66,14 @@ def test_forwarded_rightmost_entry_keys_the_window(monkeypatch):
         headers={"X-Forwarded-For": "203.0.113.7"},
     )
     assert first.status_code == 202
-    # Same rightmost entry behind an extra hop: the same caller, refused.
+    # Same first entry behind extra hops: the same caller, refused.
     behind_hop = client.post(
         "/api/v1/triage/jobs",
         json=body,
-        headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.7"},
+        headers={"X-Forwarded-For": "203.0.113.7, 198.51.100.1"},
     )
     assert behind_hop.status_code == 429
-    # A different rightmost entry is a different caller, with a fresh window.
+    # A different first entry is a different caller, with a fresh window.
     other = client.post(
         "/api/v1/triage/jobs",
         json=body,
