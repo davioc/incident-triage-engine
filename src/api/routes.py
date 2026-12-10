@@ -899,19 +899,20 @@ def record_results(
 
 
 def forwarded_client_ip(request: Request) -> str:
-    """The caller address as the platform proxy saw it, or the socket address.
+    """The caller address as the platform proxy wrote it, or the socket address.
 
     Render's load balancer terminates TLS and dials the container from a pool
     of proxy nodes, so ``request.client.host`` names a proxy, not the caller:
-    connections can land on different addresses and no per-caller window ever
-    fills. The proxy appends the caller's address to ``X-Forwarded-For``; the
-    rightmost entry is the one the proxy itself wrote, which a client cannot
-    forge without appending behind it. Direct runs with no proxy in front keep
-    the socket address.
+    connections land on different addresses and no per-caller window ever
+    fills. Render writes the real client IP as the first ``X-Forwarded-For``
+    entry and appends its proxy hops after it, so the first entry is the
+    caller and the rightmost one is the last hop's peer, a shared egress node
+    that would split one caller across windows. Direct runs with no proxy in
+    front keep the socket address.
     """
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.rsplit(",", 1)[-1].strip()
+        return forwarded.split(",", 1)[0].strip()
     return request.client.host if request.client else "unknown"
 
 
