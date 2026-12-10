@@ -898,6 +898,23 @@ def record_results(
     return metadata
 
 
+def forwarded_client_ip(request: Request) -> str:
+    """The caller address as the platform proxy saw it, or the socket address.
+
+    Render's load balancer terminates TLS and dials the container from a pool
+    of proxy nodes, so ``request.client.host`` names a proxy, not the caller:
+    connections can land on different addresses and no per-caller window ever
+    fills. The proxy appends the caller's address to ``X-Forwarded-For``; the
+    rightmost entry is the one the proxy itself wrote, which a client cannot
+    forge without appending behind it. Direct runs with no proxy in front keep
+    the socket address.
+    """
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.rsplit(",", 1)[-1].strip()
+    return request.client.host if request.client else "unknown"
+
+
 def admit_request(request: Request) -> None:
     """Refuse an over-cap caller with 429 before any work happens.
 
@@ -906,7 +923,7 @@ def admit_request(request: Request) -> None:
     The check sits ahead of payload validation: a refused caller should not even
     spend parse time, and a refused caller never creates a job.
     """
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = forwarded_client_ip(request)
     if not rate_limit.allow(client_ip):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
