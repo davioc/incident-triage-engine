@@ -56,13 +56,19 @@ USER app
 
 EXPOSE 8000
 
+# The probe reads PORT like the server does, so the container's own health check
+# follows the port wherever the platform puts the app.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"
+    CMD python scripts/healthcheck.py
 
 # Migrations run before the service starts, and only when a database is configured:
 # report storage is opt-in, so a stack without DATABASE_URL still comes up offline.
 # A failed migration stops the container rather than serving reports from a mismatched
-# schema. The served app enables runbook retrieval, so the index must exist before
-# requests arrive; otherwise every triage returns zero matches. Upsert is idempotent,
-# so this re-ingests on each start and picks up runbooks mounted from the volume.
-CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then python -m alembic upgrade head || exit 1; fi && python scripts/ingest_runbooks.py && python -m uvicorn src.main:app --host 0.0.0.0 --port 8000"]
+# schema. Indexing runs in the background, after the port opens: Render probes the
+# PORT variable it injects from container start, and minutes of embedding work before
+# uvicorn binds is what its health check and port scan fail on. The trade is a short
+# cold-start window where retrieval answers zero matches until the background ingest
+# finishes. Upsert is idempotent, so re-ingesting on each start is safe and picks up
+# runbooks mounted from the volume. The uvicorn port keeps 8000 as its default so
+# local and Compose are unchanged; Render's injected PORT wins wherever it is set.
+CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then python -m alembic upgrade head || exit 1; fi; python scripts/ingest_runbooks.py & python -m uvicorn src.main:app --host 0.0.0.0 --port \"${PORT:-8000}\""]
