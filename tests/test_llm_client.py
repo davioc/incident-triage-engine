@@ -297,6 +297,21 @@ def test_rejected_key_points_at_the_key_not_the_endpoint(mock_openai_class):
     assert "invalid_api_key" in analyzer.degraded_reason
 
 
+def test_openai_mode_honors_an_openai_base_url_override(monkeypatch):
+    """OPENAI_BASE_URL points the hosted option at a compatible gateway, and the
+    analyzer carries the endpoint back for the Serving menu's detail line."""
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.example.com/v1")
+    analyzer = StructuredLogAnalyzer(mode="openai", api_key="sk-dummy-test-key")
+    assert analyzer.base_url == "https://gateway.example.com/v1"
+    assert str(analyzer.client.base_url).rstrip("/") == "https://gateway.example.com/v1"
+
+
+def test_openai_mode_without_the_override_keeps_the_sdk_default(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    analyzer = StructuredLogAnalyzer(mode="openai", api_key="sk-dummy-test-key")
+    assert analyzer.base_url is None
+
+
 def _report_payload() -> str:
     return json.dumps(
         {

@@ -164,6 +164,16 @@ def test_mode_endpoint_reports_active_backend():
     assert response.json()["mode"] in {"mock", "ollama", "openai"}
 
 
+def test_menu_rows_name_the_capability_not_a_model_sku():
+    """The menu offers capabilities - local, hosted, none - because the engine ships
+    no models; the active model name rides as a row hint and on the Serving button."""
+    text = client.get("/api/v1/mode", headers={"HX-Request": "true"}).text
+    assert "Local model (Ollama)" in text
+    assert "Hosted model (OpenAI-compatible)" in text
+    assert "Mock (no model, default)" in text
+    assert "Other OpenAI" not in text
+
+
 def test_context_window_follows_the_backend_and_the_switch_retires_the_cache():
     """The window belongs to the backend: switching to ollama must make the estimate
     line's next read ask for the ollama window instead of keeping the cached mock

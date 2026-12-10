@@ -212,10 +212,13 @@ def checked_query(value: Optional[str], message: str) -> None:
 # process, so testing a model never requires editing or restarting with a new .env.
 ANALYSIS_MODES = ("mock", "ollama", "openai")
 
+# Labels name the capability, not a model SKU: the engine ships no models, and a
+# pinned name like "llama 3.2" goes stale the moment the default moves. The active
+# model still shows as a hint in the row and on the Serving button (mode_label).
 MENU_LABELS = {
-    "ollama": "llama 3.2",
-    "openai": "Other OpenAI",
-    "mock": "Mock mode (default)",
+    "ollama": "Local model (Ollama)",
+    "openai": "Hosted model (OpenAI-compatible)",
+    "mock": "Mock (no model, default)",
 }
 
 # Short, because this runs on every switch and a dead endpoint should not stall the menu.
@@ -267,7 +270,11 @@ def mode_options() -> List[Dict[str, Optional[str]]]:
             "label": MENU_LABELS["ollama"],
             "model": os.getenv("OLLAMA_MODEL", "llama3.2"),
         },
-        {"mode": "openai", "label": MENU_LABELS["openai"], "model": None},
+        {
+            "mode": "openai",
+            "label": MENU_LABELS["openai"],
+            "model": os.getenv("OPENAI_MODEL", "gpt-4o"),
+        },
         {"mode": "mock", "label": MENU_LABELS["mock"], "model": None},
     ]
 
@@ -1392,11 +1399,14 @@ def render_mode_html(state: Dict[str, Any]) -> str:
         hint = ""
         if opt["mode"] == "ollama":
             hint = f'<span class="ml-auto text-[10px] {TEXT_META_CLASSES} font-mono">{_esc(opt["model"])}</span>'
-        elif opt["mode"] == "openai" and not state["api_key_present"]:
-            hint = (
-                '<span class="ml-auto text-[10px] text-rose-600'
-                ' dark:text-rose-400">no API key</span>'
-            )
+        elif opt["mode"] == "openai":
+            if not state["api_key_present"]:
+                hint = (
+                    '<span class="ml-auto text-[10px] text-rose-600'
+                    ' dark:text-rose-400">no API key</span>'
+                )
+            elif opt["model"]:
+                hint = f'<span class="ml-auto text-[10px] {TEXT_META_CLASSES} font-mono">{_esc(opt["model"])}</span>'
 
         row_class = (
             "flex items-center w-full text-left px-3 py-2 rounded-md text-xs "
