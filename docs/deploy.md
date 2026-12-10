@@ -22,9 +22,13 @@ what it refuses to do, and the steps to put it on the internet. It pairs with
 
 ## Steps (Render)
 
-1. Push this repository to GitHub (already done for the portfolio copy).
-2. In the Render dashboard: **New → Web Service**, connect the repository. Render
-   detects `render.yaml` and offers the blueprint values; accept them.
+1. Have the repository on GitHub: fork it, or push your own copy. The portfolio
+   copy already lives at `davioc/incident-triage-engine`; every step below works
+   identically for a fresh fork.
+2. Install the Render GitHub app on your account (choose **Only select
+   repositories** and pick this one, so the app never sees your other projects),
+   then connect the repository from the dashboard. Render reads `render.yaml`,
+   asks for a blueprint name, and offers exactly one web service; accept it.
 3. Confirm the environment: `TRIAGE_MODE=mock`, the two rate-limit variables, and
    `LOG_FORMAT=json`. Leave `DATABASE_URL` unset.
 4. Deploy. The health check path is `/api/v1/health`, so Render only routes traffic
@@ -44,6 +48,23 @@ for i in $(seq 1 31); do
     -H "Content-Type: application/json" \
     -d '{"raw_logs": "[ERROR] service=probe"}'
 done
+```
+
+The same check from PowerShell, for readers without a bash shell:
+
+```powershell
+# 31 quick jobs from one address: the last should be a 429.
+$Url = "https://your-service.onrender.com"
+1..31 | ForEach-Object {
+    try {
+        Invoke-RestMethod -Uri "$Url/api/v1/triage/jobs" -Method Post `
+            -ContentType "application/json" `
+            -Body '{"raw_logs": "[ERROR] service=probe"}' | Out-Null
+        "$_ => 202"
+    } catch {
+        "$_ => $($_.Exception.Response.StatusCode.value__)"
+    }
+}
 ```
 
 Expect thirty `202`s and then `429`s until the window slides. The cap is per process;
