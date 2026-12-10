@@ -148,7 +148,11 @@ class StructuredLogAnalyzer:
             if not self.api_key:
                 raise ValueError("OPENAI_API_KEY is missing while in openai mode.")
             self.model = model or os.getenv("OPENAI_MODEL", "gpt-4o")
-            self.client = OpenAI(api_key=self.api_key)
+            # One hosted option reaches any OpenAI-compatible endpoint - OpenAI
+            # itself, Azure OpenAI, a Gemini-compatible gateway - by pointing
+            # OPENAI_BASE_URL at its /v1 root. Unset keeps the SDK default.
+            self.base_url = os.getenv("OPENAI_BASE_URL") or None
+            self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
 
         elif self.mode == "mock":
             # Mock mode needs no client, no network and no API key.
@@ -177,7 +181,7 @@ class StructuredLogAnalyzer:
         if self.mode == "ollama":
             self.client = OpenAI(base_url=self.base_url, api_key="ollama")
         elif self.mode == "openai":
-            self.client = OpenAI(api_key=self.api_key)
+            self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
 
     def _system_prompt(self) -> str:
         """

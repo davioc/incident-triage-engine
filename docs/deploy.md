@@ -55,8 +55,9 @@ a plan upgrade to multiple replicas would move the window to a shared store firs
 For a private or paid instance with real analysis:
 
 1. Set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY` as a secret environment
-   variable, or point `OLLAMA_BASE_URL` and `OLLAMA_MODEL` at a reachable Ollama host
-   with `TRIAGE_MODE=ollama`.
+   variable - add `OPENAI_BASE_URL` to reach any OpenAI-compatible endpoint instead of
+   OpenAI itself - or point `OLLAMA_BASE_URL` and `OLLAMA_MODEL` at a reachable Ollama
+   host with `TRIAGE_MODE=ollama`.
 2. Re-run the rate-limit verification: real model calls cost money per request, so
    consider dropping `TRIAGE_RATE_LIMIT_PER_WINDOW` to single digits.
 3. Remember the container image carries no key; secrets live in the host's

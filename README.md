@@ -347,9 +347,14 @@ Create a root `.env` (it is not committed) and set one mode:
 TRIAGE_MODE=mock
 ```
 
-For OpenAI, set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY`. For Ollama, set
-`TRIAGE_MODE=ollama`, start Ollama locally, and optionally set `OLLAMA_MODEL` and
-`OLLAMA_BASE_URL`. An unknown `TRIAGE_MODE` is a startup error, not a silent fallback.
+For OpenAI, set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY`; optionally set
+`OPENAI_MODEL`, and `OPENAI_BASE_URL` to point the same option at any
+OpenAI-compatible endpoint - Azure OpenAI, a Gemini-compatible gateway - by naming its
+`/v1` root. The endpoint behind that variable must speak the OpenAI chat-completions
+API; a provider whose native API isn't shaped that way needs a compatibility gateway
+in front of it. For Ollama, set `TRIAGE_MODE=ollama`, start Ollama locally, and
+optionally set `OLLAMA_MODEL` and `OLLAMA_BASE_URL`. An unknown `TRIAGE_MODE` is a
+startup error, not a silent fallback.
 A provider that fails at runtime degrades to heuristics: the report is labeled
 `[DEGRADED]` and leads with a one-line cause (e.g. the provider rejected the API key),
 `metadata.degraded` carries the raw reason beside `degraded_cause` and
