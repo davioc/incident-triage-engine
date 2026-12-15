@@ -586,8 +586,3 @@ the dev dependencies installed:
 
 It names the file after the version the health endpoint reports, so the README cannot
 carry a picture of an older release.
-
-## License
-
-No license file is declared yet, so the repository is all-rights-reserved until one is
-added.
