@@ -11,6 +11,7 @@ import os
 import socket
 import time
 from datetime import datetime
+from ipaddress import ip_address
 from typing import Any, Callable, Dict, List, Optional, Union
 from urllib.parse import quote
 
@@ -899,20 +900,22 @@ def record_results(
 
 
 def forwarded_client_ip(request: Request) -> str:
-    """The caller address as the platform proxy wrote it, or the socket address.
+    """The caller address without trusting a client-supplied XFF prefix.
 
-    Render's load balancer terminates TLS and dials the container from a pool
-    of proxy nodes, so ``request.client.host`` names a proxy, not the caller:
-    connections land on different addresses and no per-caller window ever
-    fills. Render writes the real client IP as the first ``X-Forwarded-For``
-    entry and appends its proxy hops after it, so the first entry is the
-    caller and the rightmost one is the last hop's peer, a shared egress node
-    that would split one caller across windows. Direct runs with no proxy in
-    front keep the socket address.
+    On the public Render path, Cloudflare and Render's load balancer append
+    two proxy hops after the caller. The caller is therefore third from the
+    right. A client can prepend arbitrary entries, but cannot move those
+    appended hops. Short, empty, or invalid chains fall back to the socket
+    address rather than guessing which entry is the caller.
     """
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",", 1)[0].strip()
+        entries = [entry.strip() for entry in forwarded.split(",")]
+        if len(entries) >= 3 and all(entries):
+            try:
+                return str(ip_address(entries[-3]))
+            except ValueError:
+                pass
     return request.client.host if request.client else "unknown"
 
 
