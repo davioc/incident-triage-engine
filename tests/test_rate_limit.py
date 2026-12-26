@@ -50,33 +50,54 @@ def test_served_jobs_endpoint_refuses_with_429(monkeypatch):
     assert "rate-limit" in refused.json()["detail"]
 
 
-def test_forwarded_first_entry_keys_the_window(monkeypatch):
-    """A rotating proxy pool must not split one caller across windows.
+def test_forwarded_caller_behind_proxy_hops_keys_the_window(monkeypatch):
+    """A spoofed prefix cannot move the caller's window.
 
-    Render dials the container from a pool of proxy nodes and writes the real
-    client IP as the first X-Forwarded-For entry, appending its own hops after
-    it; the window has to key on that first entry, or one caller's connections
-    spread across proxy addresses and the cap never bites.
+    The public Render path has two proxy hops after the caller, so the
+    third-from-right entry is the caller. Changing the client-supplied prefix
+    or the proxy-pool addresses must not create a fresh window.
     """
     monkeypatch.setattr(settings, "TRIAGE_RATE_LIMIT_PER_WINDOW", 1)
     body = {"raw_logs": "[ERROR] service=checkout-service upstream timeout"}
     first = client.post(
         "/api/v1/triage/jobs",
         json=body,
-        headers={"X-Forwarded-For": "203.0.113.7"},
+        headers={
+            "X-Forwarded-For": "192.0.2.200, 203.0.113.7, 198.51.100.1, 192.0.2.1"
+        },
     )
     assert first.status_code == 202
-    # Same first entry behind extra hops: the same caller, refused.
-    behind_hop = client.post(
+    spoofed = client.post(
         "/api/v1/triage/jobs",
         json=body,
-        headers={"X-Forwarded-For": "203.0.113.7, 198.51.100.1"},
+        headers={
+            "X-Forwarded-For": "198.51.100.99, 203.0.113.7, 198.51.100.1, 192.0.2.1"
+        },
     )
-    assert behind_hop.status_code == 429
-    # A different first entry is a different caller, with a fresh window.
+    assert spoofed.status_code == 429
     other = client.post(
         "/api/v1/triage/jobs",
         json=body,
-        headers={"X-Forwarded-For": "198.51.100.9"},
+        headers={
+            "X-Forwarded-For": "192.0.2.201, 203.0.113.8, 198.51.100.2, 192.0.2.2"
+        },
     )
     assert other.status_code == 202
+
+
+def test_short_or_invalid_forwarded_chain_uses_socket_address(monkeypatch):
+    """A chain too short to contain the caller is not a reason to trust it."""
+    monkeypatch.setattr(settings, "TRIAGE_RATE_LIMIT_PER_WINDOW", 1)
+    body = {"raw_logs": "[ERROR] service=checkout-service upstream timeout"}
+    short = client.post(
+        "/api/v1/triage/jobs",
+        json=body,
+        headers={"X-Forwarded-For": "203.0.113.7"},
+    )
+    assert short.status_code == 202
+    invalid = client.post(
+        "/api/v1/triage/jobs",
+        json=body,
+        headers={"X-Forwarded-For": "not-an-ip, 198.51.100.1, 192.0.2.1"},
+    )
+    assert invalid.status_code == 429
