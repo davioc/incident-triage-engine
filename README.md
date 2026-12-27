@@ -117,6 +117,9 @@ with the reason; with all three set, `POST /api/v1/reports/{id}/postmortem`
 renders the stored report as markdown and pushes it, signed, to AfterAction's
 `POST /api/v1/ingest`. A push is explicit: triaging never writes to another
 service by itself, and re-pushing the same incident replaces its corpus document.
+After enabling both sides, run one signed push and confirm the document is
+citable with a follow-up `/search` on the AfterAction instance, so the bridge is
+verified end to end rather than merely configured.
 
 ### Accepted log shapes
 
