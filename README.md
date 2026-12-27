@@ -166,6 +166,7 @@ src/vector_store.py # ChromaDB runbook index (lazy, created on first use)
 src/db/models.py    # triage_reports table (SQLAlchemy 2.0, generic column types)
 src/db/session.py   # engine + session scope; DATABASE_URL decides enabled/disabled
 src/db/repository.py# save / get / list / delete for stored reports
+src/afteraction.py  # Outbound postmortem bridge: sign and push stored reports to AfterAction
 alembic/            # Schema migrations; the URL comes from DATABASE_URL, like the app
 alembic.ini         # Migration settings; deliberately carries no database URL
 src/web/index.html  # Dashboard UI (HTMX + Tailwind via CDN)

@@ -4,6 +4,14 @@ One section per release, newest first. Each says what changed for someone using 
 service, grouped as Feature, Fix and Breaking change. Anything with no user-visible
 effect is left out rather than padded.
 
+## 1.12.0 — December 27, 2026
+
+- **Feature:** a stored triage report can become a postmortem in AfterAction. With the bridge
+  enabled (`AFTERACTION_ENABLED`, `AFTERACTION_URL`, `AFTERACTION_INGEST_SECRET`),
+  `POST /api/v1/reports/{id}/postmortem` renders the stored report as markdown and pushes it,
+  HMAC-SHA256 signed, to AfterAction's ingest; re-pushing the same incident replaces its corpus
+  document. Off by default: triaging never writes to another service by itself.
+
 ## 1.11.0 — December 7, 2026
 
 - **Feature:** the dashboard says what a run read. A read-note card under every report names
