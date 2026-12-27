@@ -111,6 +111,13 @@ store is bounded: each save deletes the oldest rows past `STORED_REPORT_LIMIT`
 (default 200), and the dashboard's stored-reports notice carries a two-click quick
 clear (`DELETE /api/v1/reports`) for an operator who wants the store empty now.
 
+**The postmortem bridge** is opt-in too. With `AFTERACTION_ENABLED` unset (or
+`AFTERACTION_URL` or `AFTERACTION_INGEST_SECRET` missing) the bridge answers 503
+with the reason; with all three set, `POST /api/v1/reports/{id}/postmortem`
+renders the stored report as markdown and pushes it, signed, to AfterAction's
+`POST /api/v1/ingest`. A push is explicit: triaging never writes to another
+service by itself, and re-pushing the same incident replaces its corpus document.
+
 ### Accepted log shapes
 
 The parser's native format is `YYYY-MM-DD HH:MM:SS [LEVEL] STATUS LATENCYms - message`.
@@ -426,7 +433,10 @@ The image is built from `Dockerfile` and:
   not answering;
 - accepts signed GitHub and Linear events when `GITHUB_WEBHOOK_SECRET` or
   `LINEAR_WEBHOOK_SECRET` is set in the environment; with no secret those endpoints answer
-  `503`, so the container never accepts an event it cannot verify.
+  `503`, so the container never accepts an event it cannot verify;
+- pushes postmortems to AfterAction only when `AFTERACTION_ENABLED`,
+  `AFTERACTION_URL` and `AFTERACTION_INGEST_SECRET` are all set; otherwise the bridge
+  answers `503` instead of pushing to an unverified target.
 
 The stack also starts `postgres:16-alpine`, and the app points at it by default with
 `DATABASE_URL=postgresql+psycopg://triage:triage@postgres:5432/triage`, so report storage

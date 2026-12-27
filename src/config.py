@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     GITHUB_WEBHOOK_SECRET: str = ""
     LINEAR_WEBHOOK_SECRET: str = ""
 
+    # Outbound postmortem bridge to AfterAction (integration epic, stitch 1). Off by
+    # default: ENABLED is the operator's intent, and a missing URL or secret names
+    # itself in the reason a 503 carries, mirroring the webhook-secret pattern above.
+    # The secret signs each ingest body; AfterAction rejects anything it cannot verify.
+    AFTERACTION_ENABLED: bool = False
+    AFTERACTION_URL: str = ""
+    AFTERACTION_INGEST_SECRET: str = ""
+
+    # How long a push may take. The bridge is an explicit operator call, not a hot
+    # path, so a generous window beats a short one that cuts off a slow corpus.
+    AFTERACTION_TIMEOUT: float = 10.0
+
     # An inbound event body larger than this is refused before parsing. GitHub
     # issue bodies are capped far below this, so a large POST is a mistake or an
     # attack, not telemetry.
