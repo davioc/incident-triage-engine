@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from src import afteraction
 from src.cancellation import CancelToken, TriageCancelled
 from src.config import settings
 from src.context_budget import (
@@ -199,6 +200,20 @@ def require_storage() -> Dict[str, Any]:
             detail=storage_state()["reason"],
         )
     return storage_state()
+
+
+def require_afteraction() -> Dict[str, Any]:
+    """
+    Fail loudly when the postmortem bridge is called unconfigured, mirroring
+    require_storage: "off" must not read as "pushed".
+    """
+    state = afteraction.ingest_state()
+    if not state["enabled"]:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=state["reason"],
+        )
+    return state
 
 
 def checked_query(value: Optional[str], message: str) -> None:
@@ -1372,6 +1387,53 @@ async def delete_stored_report(report_id: str) -> Dict[str, Any]:
         )
 
     return {"deleted": report_id, "storage": storage_state()}
+
+
+@router.post(
+    "/api/v1/reports/{report_id}/postmortem",
+    summary="Push a stored report to AfterAction as a postmortem document",
+    responses={
+        404: {"description": "No report stored under this id"},
+        502: {
+            "description": "AfterAction's ingest refused the push or was unreachable"
+        },
+        503: {
+            "description": "Report storage or the AfterAction bridge is not configured"
+        },
+    },
+)
+async def push_stored_report_postmortem(report_id: str) -> Dict[str, Any]:
+    """The explicit trigger for the ingest bridge: nothing lands in AfterAction by
+    accident, a push is a deliberate call. Storage and the bridge must both be
+    configured; an unknown id is 404, a refused or unreachable ingest is 502.
+    """
+    require_storage()
+    require_afteraction()
+
+    try:
+        stored = get_report(report_id)
+    except SQLAlchemyError as exc:
+        logger.warning("Report read failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Report storage is unreachable: {exc}",
+        ) from exc
+
+    if stored is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No triage report stored with id '{report_id}'.",
+        )
+
+    try:
+        result = afteraction.push_report(stored)
+    except afteraction.AfteractionPushError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return {"pushed": report_id, "path": result["path"], "ingest": result["response"]}
 
 
 @router.delete(

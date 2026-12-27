@@ -1,7 +1,7 @@
 # Incident Triage Engine
 
 Ingests raw cloud error logs, analyzes them for critical error patterns with a small local
-model — Llama 3.2 through Ollama — or a hosted one such as GPT-4o, and produces triage
+model (Llama 3.2 through Ollama) or a hosted one such as GPT-4o, and produces triage
 steps for a quick response: severity, affected services, the anomaly lines that carry the
 incident, and recommended actions grounded in your own runbook. With no model configured
 it answers from a heuristic fallback, so the first run needs no key. Every result is a
@@ -63,8 +63,8 @@ including activation on Windows and the optional providers, are under *Setup*.
 
 A request body is `{"raw_logs": "...", "max_context_lines": 50}`. The dashboard starts a
 background job and polls it while `POST /api/v1/triage` answers synchronously, and a job
-can be **stopped** mid-run — from the dashboard's Stop button or
-`POST /api/v1/triage/jobs/{id}/cancel` — ending as `cancelled`, never `failed`.
+can be **stopped** mid-run, from the dashboard's Stop button or
+`POST /api/v1/triage/jobs/{id}/cancel`, ending as `cancelled`, never `failed`.
 `max_context_lines` is a ceiling, not a count: the prompt receives whatever fits the
 answering endpoint's context, and a stream over `TRIAGE_MAX_LOG_BYTES` is refused with a
 **413** rather than clipped, so a report is never drawn from a truncated stream.
@@ -111,6 +111,15 @@ store is bounded: each save deletes the oldest rows past `STORED_REPORT_LIMIT`
 (default 200), and the dashboard's stored-reports notice carries a two-click quick
 clear (`DELETE /api/v1/reports`) for an operator who wants the store empty now.
 
+**The postmortem bridge** is opt-in too. With `AFTERACTION_ENABLED` unset (or
+`AFTERACTION_URL` or `AFTERACTION_INGEST_SECRET` missing) the bridge answers 503
+with the reason; with all three set, `POST /api/v1/reports/{id}/postmortem`
+renders the stored report as markdown and pushes it, signed, to AfterAction's
+`POST /api/v1/ingest`. A push is explicit: triaging never writes to another
+service by itself, and re-pushing the same incident replaces its corpus document.
+After enabling both sides, run one signed push and confirm the document is
+citable with a follow-up `/search` on the AfterAction instance.
+
 ### Accepted log shapes
 
 The parser's native format is `YYYY-MM-DD HH:MM:SS [LEVEL] STATUS LATENCYms - message`.
@@ -118,24 +127,24 @@ Five provider shapes are adapted onto that same parsed-entry shape before analys
 (`src/provider_log_shapes.py`), so a pasted delivery unit triages instead of landing in
 `metadata.unparseable_lines`:
 
-- **CloudWatch** — a `{"events": [...]}` batch, a JSON array of events, or one event per
+- **CloudWatch:** a `{"events": [...]}` batch, a JSON array of events, or one event per
   line. Maps `timestamp` (epoch milliseconds or ISO) and `message`; the shape carries no
   severity, so the level is derived from the message.
-- **CloudTrail** — a delivery file's `{"Records": [...]}` document or a bare array.
+- **CloudTrail:** a delivery file's `{"Records": [...]}` document or a bare array.
   Gzipped delivery files are accepted as bytes. A record carrying `errorCode` is an
   error line; every other field is counted in `metadata.unmapped_fields`, not dropped.
-- **Cloud Logging** — a JSON array or one entry per line. Maps `severity` (WARNING becomes
+- **Cloud Logging:** a JSON array or one entry per line. Maps `severity` (WARNING becomes
   WARN, NOTICE and DEFAULT become INFO), `timestamp`, `httpRequest.status` and the
   `textPayload`/`message` text.
-- **nginx** — combined-format access lines, with or without a trailing request time. The
+- **nginx:** combined-format access lines, with or without a trailing request time. The
   level follows the status the same way the sample bursts do (5xx ERROR, 4xx WARN).
-- **Kubernetes** — CRI container lines (`<timestamp> stdout F <message>`). The level is
+- **Kubernetes:** CRI container lines (`<timestamp> stdout F <message>`). The level is
   derived from the message, and the stream and tag are counted as unmapped fields.
 
-Every delivery unit these shapes describe exceeds the endpoint budget, so adapted entries
-travel the same chunked reduction passes as native lines; the `TRIAGE_MAX_LOG_BYTES`
-ceiling still refuses oversized batches with a 413 before analysis. The report metadata
-names the shape (`provider_shape`) and what did not map (`unmapped_fields`) on every run.
+Adapted entries travel the same chunked reduction passes as native lines, and the
+`TRIAGE_MAX_LOG_BYTES` ceiling still refuses oversized batches with a 413 before
+analysis. The report metadata names the shape (`provider_shape`) and what did not map
+(`unmapped_fields`).
 
 ## Repository structure
 
@@ -189,12 +198,12 @@ setup.cfg             # flake8 settings aligned with black's 88-char limit
 | `GET /api/v1/sample_logs?shape=cloudwatch\|cloudtrail\|gcp_logging\|nginx\|kubernetes[&size=…]` | The same incident written in one provider shape, for the shape chips; a `size` beside it scales the record count, and an unknown shape or size answers 400 naming what is accepted. |
 | `GET /api/v1/webhooks` | The events each source accepts, the headers it signs, and whether a secret is configured. |
 | `POST /api/v1/webhooks/github`, `POST /api/v1/webhooks/linear` | Signed events, verified before parsing. See *Webhook events*. |
-| `GET /api/v1/webhooks/deliveries` | Recent deliveries, newest first, each with its outcome - ingested (with the incident id), duplicate, non-actionable, or refused (with the reason). Bounded and in-memory per process, so a restart clears it and the view says so. |
+| `GET /api/v1/webhooks/deliveries` | Recent deliveries, newest first, each with its outcome: ingested (with the incident id), duplicate, non-actionable, or refused (with the reason). Bounded and in-memory per process, so a restart clears it and the view says so. |
 | `/docs`, `/swagger` | The live schema in the dashboard's glass, and Swagger UI on its own page. |
 
 Every response carries an `X-Request-ID`. A caller that sent one keeps its own, so an id
 from a tracker or a proxy still names the same call in the log. The engine writes one JSON
-object per request — level, logger, method, path, status, duration — and a triage response
+object per request (level, logger, method, path, status, duration), and a triage response
 adds `metadata.duration_ms` for the analysis itself, which is a different number from the
 time the request spent on the socket. `TRIAGE_LOG_FORMAT=text` gives the readable form for
 someone watching a terminal.
@@ -309,16 +318,14 @@ python -m uvicorn src.main:app --port 8001
 
 Every triage writes a row, and the response says whether it landed: `metadata.storage` is
 `{"enabled": true, "stored": true, "report_id": "..."}`. A database that cannot be reached
-never changes the analysis — the report still comes back with `metadata.storage.stored`
+never changes the analysis: the report still comes back with `metadata.storage.stored`
 `false` beside the error.
 The store bounds itself: every save deletes the oldest rows past `STORED_REPORT_LIMIT`
-(default 200), newest first kept, so a process that runs for weeks does not grow the
-table forever. The other half of the story is the operator's: the dashboard's stored-reports
-notice carries a "Clear stored" button, armed by a first click and confirmed by the
-second, that empties the store through `DELETE /api/v1/reports`.
+(default 200), newest first kept. The dashboard's "Clear stored" button empties the
+store through `DELETE /api/v1/reports`.
 For a quick local look without Postgres, point it at a file:
 `$env:DATABASE_URL = "sqlite:///./reports.db"`. The suite uses in-memory SQLite, so it
-needs no database service — see `docs/adr/0002-database-selection.md`.
+needs no database service; see `docs/adr/0002-database-selection.md`.
 
 ### 7. Run the command-line demo
 
@@ -349,7 +356,7 @@ TRIAGE_MODE=mock
 
 For OpenAI, set `TRIAGE_MODE=openai` and provide `OPENAI_API_KEY`; optionally set
 `OPENAI_MODEL`, and `OPENAI_BASE_URL` to point the same option at any
-OpenAI-compatible endpoint - Azure OpenAI, a Gemini-compatible gateway - by naming its
+OpenAI-compatible endpoint (Azure OpenAI, a Gemini-compatible gateway) by naming its
 `/v1` root. The endpoint behind that variable must speak the OpenAI chat-completions
 API; a provider whose native API isn't shaped that way needs a compatibility gateway
 in front of it. For Ollama, set `TRIAGE_MODE=ollama`, start Ollama locally, and
@@ -368,9 +375,9 @@ the window a model card advertises:
 - `TRIAGE_MODEL_CONTEXT_TOKENS` states the endpoint's context. Set it when you know the
   number, and it wins over anything this process reads.
 - With Ollama and no override, the allocation the host reports for the loaded model is
-  used. Ollama sizes context by graphics memory - 4,096 tokens below 24 GiB, 32,768 for
-  24-48 GiB, 262,144 above 48 GiB - which is far below the window a model advertises, and
-  `OLLAMA_CONTEXT_LENGTH` on the host raises it.
+  used. Ollama sizes context by graphics memory (4,096 tokens below 24 GiB, 32,768 for
+  24-48 GiB, 262,144 above 48 GiB), far below the window a model advertises; the host's
+  `OLLAMA_CONTEXT_LENGTH` raises it.
 - `TRIAGE_ASSUMED_CONTEXT_TOKENS` (4,096 by default) is what a request is sized against
   when nothing answered: a model not loaded yet, or a host that was not reachable. The
   report says the number was assumed rather than read.
@@ -411,7 +418,7 @@ One command runs the stack: `docker compose up`, then open <http://localhost:800
 The image is built from `Dockerfile` and:
 
 - installs the pinned dependencies, then copies only `src/`, `scripts/` and
-  `docs/runbooks/` — `.env` is excluded by `.dockerignore`, so no key is baked into a layer;
+  `docs/runbooks/`; `.env` is excluded by `.dockerignore`, so no key is baked into a layer;
 - pre-warms ChromaDB's ONNX embedding model during the build, so container start does
   not download ~80 MB;
 - ingests the runbooks before serving, because the served app turns retrieval on and an
@@ -426,7 +433,10 @@ The image is built from `Dockerfile` and:
   not answering;
 - accepts signed GitHub and Linear events when `GITHUB_WEBHOOK_SECRET` or
   `LINEAR_WEBHOOK_SECRET` is set in the environment; with no secret those endpoints answer
-  `503`, so the container never accepts an event it cannot verify.
+  `503`, so the container never accepts an event it cannot verify;
+- pushes postmortems to AfterAction only when `AFTERACTION_ENABLED`,
+  `AFTERACTION_URL` and `AFTERACTION_INGEST_SECRET` are all set; otherwise the bridge
+  answers `503` instead of pushing to an unverified target.
 
 The stack also starts `postgres:16-alpine`, and the app points at it by default with
 `DATABASE_URL=postgresql+psycopg://triage:triage@postgres:5432/triage`, so report storage
@@ -445,7 +455,7 @@ $env:TRIAGE_MODE="openai"; $env:OPENAI_API_KEY="sk-..."; docker compose up --bui
 ```
 
 To use Ollama on your host (Llama 3.2, no external API), start Ollama and switch the
-mode — the container already targets the host at `host.docker.internal`:
+mode; the container already targets the host at `host.docker.internal`:
 
 ```bash
 $env:TRIAGE_MODE="ollama"; docker compose up -d --force-recreate app
@@ -529,7 +539,7 @@ reason:
 | Delivery id already handled | `200` with `duplicate: true`, no analyzer call |
 
 `GET /api/v1/webhooks/deliveries` lists recent deliveries, newest first, with their
-outcome - refusals and duplicates included - so "did that Linear issue sync?" is answered
+outcome (refusals and duplicates included), so "did that Linear issue sync?" is answered
 from the app instead of the server logs. The view is in-memory per process under the same
 `WEBHOOK_DELIVERY_MEMORY` bound as the ledger, and a restart clears it; the view says so.
 
