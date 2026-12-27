@@ -1394,8 +1394,12 @@ async def delete_stored_report(report_id: str) -> Dict[str, Any]:
     summary="Push a stored report to AfterAction as a postmortem document",
     responses={
         404: {"description": "No report stored under this id"},
-        502: {"description": "AfterAction's ingest refused the push or was unreachable"},
-        503: {"description": "Report storage or the AfterAction bridge is not configured"},
+        502: {
+            "description": "AfterAction's ingest refused the push or was unreachable"
+        },
+        503: {
+            "description": "Report storage or the AfterAction bridge is not configured"
+        },
     },
 )
 async def push_stored_report_postmortem(report_id: str) -> Dict[str, Any]:
