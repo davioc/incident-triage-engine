@@ -99,7 +99,10 @@ def _mock_result():
         recommended_actions=["Check upstream service health"],
         requires_escalation=True,
     )
-    return {"incident_report": report.model_dump(), "metadata": {"analysis_mode": "mock"}}
+    return {
+        "incident_report": report.model_dump(),
+        "metadata": {"analysis_mode": "mock"},
+    }
 
 
 # --- the contract ---------------------------------------------------------------

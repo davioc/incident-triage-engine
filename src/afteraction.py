@@ -71,7 +71,8 @@ def ingest_state() -> Dict[str, Any]:
     if not settings.AFTERACTION_INGEST_SECRET:
         return {
             "enabled": False,
-            "reason": "AFTERACTION_INGEST_SECRET is not set; AfterAction would reject unsigned pushes",
+            "reason": "AFTERACTION_INGEST_SECRET is not set; "
+            "AfterAction would reject unsigned pushes",
         }
     return {"enabled": True, "url": url, "path": INGEST_PATH}
 
@@ -113,12 +114,13 @@ def report_markdown(stored: Dict[str, Any]) -> str:
     conclusions, not evidence dumps.
     """
     report = stored.get("report") or {}
+    escalation = "yes" if stored.get("requires_escalation") else "no"
     lines = [
         f"# {stored.get('title') or 'Untitled incident'}",
         "",
         f"- Incident: `{stored.get('incident_id')}`",
         f"- Severity: {stored.get('severity')}",
-        f"- Escalation required: {'yes' if stored.get('requires_escalation') else 'no'}",
+        f"- Escalation required: {escalation}",
     ]
 
     created = stored.get("created_at")
@@ -148,7 +150,8 @@ def report_markdown(stored: Dict[str, Any]) -> str:
             code = f" ({anomaly['error_code']})" if anomaly.get("error_code") else ""
             lines.append(
                 f"- {anomaly.get('timestamp', '?')} "
-                f"{anomaly.get('service_name', '?')}{code}: {anomaly.get('message', '')}"
+                f"{anomaly.get('service_name', '?')}{code}: "
+                f"{anomaly.get('message', '')}"
             )
         lines.append("")
 
@@ -187,7 +190,9 @@ def push_report(stored: Dict[str, Any]) -> Dict[str, Any]:
 
     timestamp = int(time.time())
     headers = {
-        SIGNATURE_HEADER: signature(body, settings.AFTERACTION_INGEST_SECRET, timestamp),
+        SIGNATURE_HEADER: signature(
+            body, settings.AFTERACTION_INGEST_SECRET, timestamp
+        ),
         TIMESTAMP_HEADER: str(timestamp),
         "Content-Type": "application/json",
     }
