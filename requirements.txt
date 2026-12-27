@@ -9,6 +9,10 @@ pydantic-settings==2.15.0
 python-dotenv==1.2.3
 openai==1.109.1
 chromadb==1.5.9                # runbook retrieval (docs/runbooks/*.md)
+tokenizers==0.23.2             # transitive pin: chromadb 1.5.9 only bounds it at
+                               # >=0.13.2, but 1.0.x dropped enable_truncation,
+                               # which chromadb's default embedder calls. Fresh
+                               # installs resolved 1.0.x and broke the image build.
 sqlalchemy==2.1.9              # triage report persistence (2.0 ORM style)
 alembic==1.20.1                # schema migrations for the reports table
 psycopg[binary]==3.3.9         # Postgres driver; [binary] bundles libpq, so a
