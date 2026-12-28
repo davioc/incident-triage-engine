@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from src import afteraction
+from src import github_issues
 from src.cancellation import CancelToken, TriageCancelled
 from src.config import settings
 from src.context_budget import (
@@ -897,6 +898,12 @@ def record_results(
     """
     metadata = results["metadata"]
     metadata["storage"] = persist_report(results, raw_logs)
+    # The loop's first handoff: an escalation files a GitHub issue when the
+    # operator opted in. Off, unescalated, or refused all record as metadata,
+    # never as a failed triage.
+    metadata["github_issue"] = github_issues.maybe_raise_issue(
+        results["incident_report"], metadata["storage"]
+    )
     logger.debug(
         "triage recorded",
         extra={

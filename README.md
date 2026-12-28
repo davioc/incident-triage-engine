@@ -120,6 +120,14 @@ service by itself, and re-pushing the same incident replaces its corpus document
 After enabling both sides, run one signed push and confirm the document is
 citable with a follow-up `/search` on the AfterAction instance.
 
+**The escalation issue leg** is opt-in too, and it is the loop's first handoff.
+With `GITHUB_ISSUE_REPO` and `GITHUB_ISSUE_TOKEN` both set, every triage run
+that escalates files an issue in that repo, so the ticket-triage-agent's webhook
+has a real event to pick up. Each run records what the leg did in
+`metadata.github_issue`; when it is off, or GitHub refuses the filing (bad
+token, rate limit), the reason rides there and a triaged report never fails
+because of the handoff.
+
 ### Accepted log shapes
 
 The parser's native format is `YYYY-MM-DD HH:MM:SS [LEVEL] STATUS LATENCYms - message`.
@@ -167,6 +175,7 @@ src/db/models.py    # triage_reports table (SQLAlchemy 2.0, generic column types
 src/db/session.py   # engine + session scope; DATABASE_URL decides enabled/disabled
 src/db/repository.py# save / get / list / delete for stored reports
 src/afteraction.py  # Outbound postmortem bridge: sign and push stored reports to AfterAction
+src/github_issues.py# Outbound escalation issues: file a GitHub issue when triage escalates
 alembic/            # Schema migrations; the URL comes from DATABASE_URL, like the app
 alembic.ini         # Migration settings; deliberately carries no database URL
 src/web/index.html  # Dashboard UI (HTMX + Tailwind via CDN)
@@ -437,7 +446,10 @@ The image is built from `Dockerfile` and:
   `503`, so the container never accepts an event it cannot verify;
 - pushes postmortems to AfterAction only when `AFTERACTION_ENABLED`,
   `AFTERACTION_URL` and `AFTERACTION_INGEST_SECRET` are all set; otherwise the bridge
-  answers `503` instead of pushing to an unverified target.
+  answers `503` instead of pushing to an unverified target;
+- files GitHub escalation issues only when `GITHUB_ISSUE_REPO` and
+  `GITHUB_ISSUE_TOKEN` are both set; a refused filing is recorded in
+  `metadata.github_issue` and never turns a triaged report into a failure.
 
 The stack also starts `postgres:16-alpine`, and the app points at it by default with
 `DATABASE_URL=postgresql+psycopg://triage:triage@postgres:5432/triage`, so report storage
