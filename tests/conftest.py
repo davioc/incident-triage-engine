@@ -28,6 +28,21 @@ for _key in (
 ):
     os.environ.pop(_key, None)
 
+# The integration-epic legs read their settings from the `.env` file itself
+# (Settings has env_file=), which popping os.environ cannot reach. Pinning the
+# keys to off here wins over the file (environment beats .env in
+# pydantic-settings, and load_dotenv does not override), so a developer's local
+# bridge or issue leg can never flip a test's expectation. Tests that need a
+# leg on set it themselves via monkeypatch.
+for _key, _value in (
+    ("AFTERACTION_ENABLED", "false"),
+    ("AFTERACTION_URL", ""),
+    ("AFTERACTION_INGEST_SECRET", ""),
+    ("GITHUB_ISSUE_REPO", ""),
+    ("GITHUB_ISSUE_TOKEN", ""),
+):
+    os.environ[_key] = _value
+
 from src.config import settings  # noqa: E402
 from src.db import Base, get_engine, reset_engine  # noqa: E402
 
