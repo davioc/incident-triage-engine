@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     # path, so a generous window beats a short one that cuts off a slow corpus.
     AFTERACTION_TIMEOUT: float = 10.0
 
+    # Outbound escalation issues to GitHub (integration epic, loop demo, leg 1). Off
+    # by default: with both set, a triage run that escalates files an issue in this
+    # repo so the ticket-triage-agent's webhook has a real event to pick up. The
+    # token is a personal access token with issues write on that repo only.
+    GITHUB_ISSUE_REPO: str = ""
+    GITHUB_ISSUE_TOKEN: str = ""
+    GITHUB_ISSUE_TIMEOUT: float = 10.0
+
     # An inbound event body larger than this is refused before parsing. GitHub
     # issue bodies are capped far below this, so a large POST is a mistake or an
     # attack, not telemetry.
