@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import httpx
 
@@ -32,6 +32,7 @@ logger = logging.getLogger("incident-triage-engine.afteraction")
 # signature, headers, caps or path rules there mirrors here (global memory,
 # kind:contract, and both sibling workspaces' notes/integration-epic.md).
 INGEST_PATH = "/api/v1/ingest"
+ASK_PATH = "/api/v1/ask"
 SIGNATURE_HEADER = "X-AfterAction-Signature"
 TIMESTAMP_HEADER = "X-AfterAction-Timestamp"
 
@@ -213,3 +214,35 @@ def push_report(stored: Dict[str, Any]) -> Dict[str, Any]:
 
     logger.info("Pushed postmortem %s to AfterAction", path)
     return {"path": path, "response": response.json()}
+
+
+def ask_context(question: str) -> Optional[str]:
+    """The bridge's read side: ask AfterAction what its corpus already knows.
+
+    ``POST /api/v1/ask`` is read-only and unauthenticated, so the gate is the
+    operator's intent rather than the push secret: ``AFTERACTION_ENABLED`` with a
+    URL. Anything that goes wrong (off, unreachable, refused, empty answer)
+    becomes ``None`` with a logged warning: grounding an analysis on a corpus
+    that is not there must weaken the context, never the triage itself.
+    """
+    if not settings.AFTERACTION_ENABLED:
+        return None
+    url = settings.AFTERACTION_URL.strip()
+    if not url or not question.strip():
+        return None
+    try:
+        response = httpx.post(
+            url.rstrip("/") + ASK_PATH,
+            json={"question": question},
+            timeout=settings.AFTERACTION_TIMEOUT,
+        )
+        response.raise_for_status()
+        answer = str(response.json().get("answer") or "").strip()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("AfterAction /ask unavailable (%s); triaging without it.", exc)
+        return None
+    if not answer:
+        logger.info("AfterAction /ask returned no answer; triaging without it.")
+        return None
+    logger.info("Pulled AfterAction /ask context to ground the analysis.")
+    return answer

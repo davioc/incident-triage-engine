@@ -225,7 +225,11 @@ class StructuredLogAnalyzer:
             override=settings.TRIAGE_MODEL_CONTEXT_TOKENS,
         )
 
-    def prompt_overhead_tokens(self, runbook_context: Optional[str] = None) -> int:
+    def prompt_overhead_tokens(
+        self,
+        runbook_context: Optional[str] = None,
+        prior_postmortems: Optional[str] = None,
+    ) -> int:
         """
         Estimated tokens the request carries besides the log lines. The JSON schema
         travels in the request as well - as response_format in Ollama mode, as the tool's
@@ -237,15 +241,20 @@ class StructuredLogAnalyzer:
             estimate_tokens(self._system_prompt())
             + estimate_tokens(schema_text)
             + estimate_tokens(runbook_context or "")
+            + estimate_tokens(prior_postmortems or "")
         )
 
     def analyze_logs(
-        self, log_batch: str, runbook_context: Optional[str] = None
+        self,
+        log_batch: str,
+        runbook_context: Optional[str] = None,
+        prior_postmortems: Optional[str] = None,
     ) -> IncidentReport:
         """
         Send a log batch to the LLM and return a response validated against the
         IncidentReport schema. runbook_context, when supplied, grounds the report in the
-        team's own remediation docs.
+        team's own remediation docs; prior_postmortems, when supplied, grounds it in
+        what the AfterAction corpus already knows about this kind of failure.
         """
         self.degraded_reason = None
         self.degraded_cause = None
@@ -299,6 +308,12 @@ class StructuredLogAnalyzer:
             user_prompt += (
                 "\n\nRelevant internal runbooks (use these for recommended_actions):\n"
                 f"{runbook_context}"
+            )
+        if prior_postmortems:
+            user_prompt += (
+                "\n\nPrior postmortems from the team's knowledge base (weave matching "
+                "ones into the summary and recommended_actions):\n"
+                f"{prior_postmortems}"
             )
 
         try:

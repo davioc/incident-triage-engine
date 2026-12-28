@@ -99,6 +99,28 @@ class IncidentTriageEngine:
         ]
         return "\n\n".join(blocks), len(matches), None
 
+    def _retrieve_postmortems(self, query: str) -> Tuple[str, Optional[str]]:
+        """
+        Return (context, warning) from the AfterAction knowledge base (stitch 3).
+        The read side of the bridge is optional like the runbooks and just as
+        graceful: an outage or a refusal degrades to no grounding context, which
+        is reported in the warning rather than weakening the analysis.
+        """
+        if not query.strip():
+            return "", None
+        try:
+            from src import afteraction
+
+            context = afteraction.ask_context(query)
+        except Exception as exc:  # the bridge swallows its own failures; this is a
+            # belt for any import- or monkeypatch-level surprise, same policy as
+            # the runbook retrieval above.
+            logger.warning(
+                "AfterAction ask unavailable (%s); continuing without it.", exc
+            )
+            return "", f"postmortem grounding unavailable: {exc}"
+        return context or "", None
+
     def process_raw_logs(
         self,
         raw_logs: str,
@@ -133,7 +155,9 @@ class IncidentTriageEngine:
                 progress(stage)
 
         def guarded_analyze(
-            log_batch: str, runbook_context: Optional[str] = None
+            log_batch: str,
+            runbook_context: Optional[str] = None,
+            prior_postmortems: Optional[str] = None,
         ) -> IncidentReport:
             """Run one analyzer call, watching the cancel token while it works.
 
@@ -147,9 +171,16 @@ class IncidentTriageEngine:
                 raise TriageCancelled("Triage stopped by the operator.")
             analyzer = self._get_analyzer()
             if cancel_token is None:
-                return analyzer.analyze_logs(log_batch, runbook_context=runbook_context)
+                return analyzer.analyze_logs(
+                    log_batch,
+                    runbook_context=runbook_context,
+                    prior_postmortems=prior_postmortems,
+                )
             future = _ANALYZE_EXECUTOR.submit(
-                analyzer.analyze_logs, log_batch, runbook_context
+                analyzer.analyze_logs,
+                log_batch,
+                runbook_context=runbook_context,
+                prior_postmortems=prior_postmortems,
             )
             while not future.done():
                 if cancel_token.cancelled:
@@ -239,9 +270,18 @@ class IncidentTriageEngine:
         )
         note("runbooks")
 
+        # The knowledge base rides the same query as the runbooks: one question
+        # about the failures this stream shows, answered from the postmortem
+        # corpus the bridge pushes into.
+        postmortem_context, postmortem_warning = self._retrieve_postmortems(
+            runbook_query
+        )
+
         analyzer = self._get_analyzer()
         window = analyzer.context_window()
-        overhead = analyzer.prompt_overhead_tokens(runbook_context)
+        overhead = analyzer.prompt_overhead_tokens(
+            runbook_context, prior_postmortems=postmortem_context
+        )
         budget_lines, prompt_estimate = fit_lines(
             candidate_lines,
             overhead,
@@ -260,7 +300,9 @@ class IncidentTriageEngine:
 
         note("analyzing")
         report: IncidentReport = guarded_analyze(
-            compressed_context, runbook_context=runbook_context
+            compressed_context,
+            runbook_context=runbook_context,
+            prior_postmortems=postmortem_context,
         )
 
         degraded_reason = getattr(analyzer, "degraded_reason", None)
@@ -424,6 +466,10 @@ class IncidentTriageEngine:
                 "degraded_message": getattr(analyzer, "degraded_message", None),
                 "runbooks_matched": runbooks_matched,
                 "runbook_warning": runbook_warning,
+                # Stitch 3: whether the AfterAction corpus grounded this run, and
+                # why it did not when it did not.
+                "postmortems_used": bool(postmortem_context),
+                "postmortem_warning": postmortem_warning,
             },
         }
 

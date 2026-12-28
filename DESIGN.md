@@ -44,6 +44,17 @@ component (`host`, `container`, `pod`, `service`); a line that names none carrie
 `unattributed` instead of an invented service, which is why parameter tokens such as
 `attempt` and `path` never appear where a service name belongs.
 
+## Grounding in the knowledge base
+
+When the bridge is enabled, triage also reads. After runbook retrieval the engine asks the
+AfterAction corpus the same question, `POST /api/v1/ask`, and the answer travels into the
+prompt as prior-postmortem context, so a report can weave in a root cause and a fix the
+team already learned instead of rediscovering them. The read side is gated on the same
+operator intent as the push (`AFTERACTION_ENABLED` with a URL) and degrades the same way:
+off, unreachable, refused or empty means the analysis proceeds unchanged, with
+`metadata.postmortems_used` and `metadata.postmortem_warning` recording what happened.
+Grounding enriches context; it never weakens the triage. ADR 0003 records the decision.
+
 ## Storage semantics
 
 Report storage is opt-in. `DATABASE_URL` unset means disabled, and the API says so in

@@ -150,7 +150,7 @@ def test_engine_aborts_a_model_call_when_the_token_fires_mid_call():
     entered = threading.Event()
     release = threading.Event()
 
-    def blocking_analyze(log_batch, runbook_context=None):
+    def blocking_analyze(log_batch, runbook_context=None, prior_postmortems=None):
         entered.set()
         release.wait(timeout=10)
         return _report()
