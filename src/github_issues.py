@@ -89,11 +89,14 @@ def issue_title(report: Dict[str, Any]) -> str:
 
 def issue_body(report: Dict[str, Any], storage: Dict[str, Any]) -> str:
     """The issue body: the report's conclusions, and where the full record lives."""
+    # The report arrives as a model_dump(), so severity can be the enum itself
+    # or its string form; both must render as the value, never as the repr.
+    severity = getattr(report.get("severity"), "value", report.get("severity"))
     lines = [
         "incident-triage-engine escalated this incident to CRITICAL/HIGH severity.",
         "",
         f"- Incident: `{report.get('incident_id')}`",
-        f"- Severity: {report.get('severity')}",
+        f"- Severity: {severity}",
         f"- Triage: {report.get('summary') or '_No summary._'}",
     ]
     services = report.get("affected_services") or []

@@ -104,6 +104,18 @@ class TestMaybeRaiseIssue:
         assert "Raise the retry ceiling" in body
         assert "42" in body  # the stored report id rides in the footer
 
+    def test_severity_renders_as_its_value(self, monkeypatch):
+        from src.schema import SeverityLevel
+
+        _leg(monkeypatch)
+        stub = _StubClient()
+        github_issues.maybe_raise_issue(
+            _report(severity=SeverityLevel.HIGH), {}, client=stub
+        )
+        body = stub.calls[0][2]
+        assert "- Severity: HIGH" in body
+        assert "SeverityLevel" not in body
+
     def test_refusal_is_returned_not_raised(self, monkeypatch):
         _leg(monkeypatch)
         stub = _StubClient(error=github_issues.GitHubIssueError("403 forbidden"))
